@@ -511,6 +511,182 @@ export function drawShareImage(d) {
   return cv;
 }
 
+/* ---------------- ハーフシェア画像（前半9H・縦型、2026-11-29 承認サンプルv2準拠） ---------------- */
+
+// ライブ state と calcTomodachi の結果からハーフシェア用データを整形する
+export function buildHalfShareData(s, tomoCalc) {
+  const players = [
+    { name: '桑木修', scores: s.scores || [] },
+    ...(s.partners || []).map(p => ({ name: p.name, scores: p.scores || [] })),
+  ];
+  const putts = [];
+  for (let h = 0; h < 9; h++) {
+    const shots = (s.shots && s.shots[h]) || [];
+    putts.push(shots.length ? shots.filter(sh => sh.club === 'PT').length : (s.putts[h] || 0));
+  }
+  const nearpin = {};
+  if (s.game && s.game.nearpin) {
+    Object.entries(s.game.nearpin).forEach(([k, n]) => {
+      const h = Number(String(k).replace('H', ''));
+      if (h >= 1 && h <= 9) nearpin[h] = n;
+    });
+  }
+  let tomo = null;
+  if (tomoCalc) {
+    tomo = {
+      bets: tomoCalc.perHole.slice(0, 9).map(r => r.bet),
+      rows: tomoCalc.players.map((name, pi) => {
+        const pts = tomoCalc.perHole.slice(0, 9).map(r => (r.complete ? r.pts[pi] : 0));
+        return { name, pts, total: pts.reduce((a, b) => a + b, 0) };
+      }),
+    };
+  }
+  const parts = String(s.date || '').split('-');
+  return {
+    fileDate: s.date || '',
+    dateText: parts.length === 3 ? `${parts[0]}年${Number(parts[1])}月${Number(parts[2])}日` : (s.date || ''),
+    courseName: s.course_name || '',
+    halfName: (s.half_names && s.half_names[0]) || '',
+    pars: (s.pars || []).slice(0, 9),
+    players: players.map(p => ({ name: p.name, scores: (p.scores || []).slice(0, 9) })),
+    putts,
+    nearpin,
+    tomo,
+  };
+}
+
+export function drawHalfShareImage(d) {
+  const HS_GREEN = '#22663e', HS_LIGHT = '#eef5f0', HS_LINE = '#c8d2c8',
+    HS_GOLD = '#b07c14', HS_RED = '#c02828', HS_GRAY = '#6e6e6e', HS_SELF = '#faf8eb';
+  const W = 1080, X0 = 40, NAME_W = 196, HOLE_W = 76, OUT_W = 100, RH = 66;
+  const RIGHT = X0 + NAME_W + HOLE_W * 9 + OUT_W;
+  const colX = i => X0 + NAME_W + HOLE_W * i;
+  const hasNp = Object.keys(d.nearpin || {}).length > 0;
+  // 高さを先に確定する（ヘッダー168 + 表6行 + パット2行 + ニアピン行? + トモダチ? + フッター）
+  let H = 208 + RH * 6 + 14 + 40 + 40;
+  if (hasNp) H += 44;
+  if (d.tomo) H += 84 + 58 + RH * 5 + 16 + 40;
+  H += 96;
+
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  ctx.textBaseline = 'top';
+
+  // ヘッダー
+  ctx.fillStyle = HS_GREEN; ctx.fillRect(0, 0, W, 168);
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'left';
+  ctx.font = `bold 52px ${FONT}`;
+  ctx.fillText('前半終了', 48, 30);
+  ctx.font = `33px ${FONT}`; ctx.fillStyle = '#dcf0e1';
+  ctx.fillText(`${d.courseName}・${d.halfName}　${d.dateText}`, 48, 102);
+
+  const hline = y => { ctx.strokeStyle = HS_LINE; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X0, y); ctx.lineTo(RIGHT, y); ctx.stroke(); };
+  const ct = (cx, cy, txt, font, fill) => { ctx.font = font; ctx.fillStyle = fill; ctx.textAlign = 'center'; ctx.fillText(txt, cx, cy); };
+  const midY = y => y + RH / 2 - 19; // 36px級フォントの見かけ中央寄せ
+
+  // スコア表
+  let y = 208;
+  ctx.fillStyle = HS_LIGHT; ctx.fillRect(X0, y, RIGHT - X0, RH);
+  for (let i = 0; i < 9; i++) ct(colX(i) + HOLE_W / 2, y + RH / 2 - 17, '' + (i + 1), `bold 34px ${FONT}`, '#1e1e1e');
+  ct(colX(9) + OUT_W / 2, y + RH / 2 - 17, 'OUT', `bold 34px ${FONT}`, '#1e1e1e');
+  hline(y + RH);
+  y += RH;
+  ctx.font = `30px ${FONT}`; ctx.fillStyle = HS_GRAY; ctx.textAlign = 'left';
+  ctx.fillText('Par', X0 + 12, y + RH / 2 - 15);
+  d.pars.forEach((p, i) => ct(colX(i) + HOLE_W / 2, y + RH / 2 - 16, '' + (p || ''), `32px ${FONT}`, HS_GRAY));
+  ct(colX(9) + OUT_W / 2, y + RH / 2 - 16, '' + sum(d.pars, 0, 9), `bold 32px ${FONT}`, HS_GRAY);
+  hline(y + RH);
+  d.players.forEach((p, ri) => {
+    y += RH;
+    if (ri === 0) { ctx.fillStyle = HS_SELF; ctx.fillRect(X0, y, RIGHT - X0, RH); }
+    ctx.font = `bold 31px ${FONT}`; ctx.fillStyle = '#1e1e1e'; ctx.textAlign = 'left';
+    ctx.fillText(p.name, X0 + 12, y + RH / 2 - 16);
+    p.scores.forEach((v, i) => {
+      const cx = colX(i) + HOLE_W / 2;
+      ct(cx, midY(y), '' + (v || '−'), `bold 36px ${FONT}`, '#1e1e1e');
+      if (d.nearpin[i + 1] && d.nearpin[i + 1] === p.name) {
+        ctx.strokeStyle = HS_GOLD; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(cx + 25, y + 17, 9, 0, Math.PI * 2); ctx.stroke();
+      }
+    });
+    ct(colX(9) + OUT_W / 2, midY(y), '' + sum(p.scores, 0, 9), `bold 38px ${FONT}`, '#1e1e1e');
+    hline(y + RH);
+  });
+
+  // 本人のパット
+  y += RH + 14;
+  const puttTotal = sum(d.putts, 0, 9);
+  ctx.font = `28px ${FONT}`; ctx.fillStyle = HS_GRAY; ctx.textAlign = 'left';
+  ctx.fillText(`${d.players[0].name}のパット： 前半 ${puttTotal}`, X0 + 12, y);
+  y += 40;
+  ctx.fillText(d.putts.map((p, i) => `H${i + 1}=${p}`).join(', '), X0 + 12, y);
+  y += 40;
+  // ニアピン
+  if (hasNp) {
+    ctx.font = `28px ${FONT}`; ctx.fillStyle = HS_GOLD;
+    const npTxt = Object.keys(d.nearpin).sort((a, b) => a - b).map(h => `H${h} ${d.nearpin[h]}`).join(' ／ ');
+    ctx.fillText(`◎ ニアピン　${npTxt}`, X0 + 12, y);
+    y += 44;
+  }
+
+  // トモダチ表
+  if (d.tomo) {
+    y += 40;
+    ctx.font = `bold 38px ${FONT}`; ctx.fillStyle = HS_GREEN; ctx.textAlign = 'left';
+    ctx.fillText('トモダチ ─ ハーフ時点のポイント', X0 + 12, y);
+    const ty = y + 58;
+    ctx.fillStyle = HS_LIGHT; ctx.fillRect(X0, ty, RIGHT - X0, RH);
+    ctx.font = `28px ${FONT}`; ctx.fillStyle = HS_GRAY; ctx.textAlign = 'left';
+    ctx.fillText('賭け点', X0 + 12, ty + RH / 2 - 14);
+    d.tomo.bets.forEach((b, i) => ct(colX(i) + HOLE_W / 2, ty + RH / 2 - 15, '' + b, `30px ${FONT}`, HS_GRAY));
+    ct(colX(9) + OUT_W / 2, ty + RH / 2 - 16, '計', `bold 32px ${FONT}`, HS_GRAY);
+    hline(ty + RH);
+    let ry = ty;
+    d.tomo.rows.forEach((r, ri) => {
+      ry += RH;
+      if (ri === 0) { ctx.fillStyle = HS_SELF; ctx.fillRect(X0, ry, RIGHT - X0, RH); }
+      ctx.font = `bold 31px ${FONT}`; ctx.fillStyle = '#1e1e1e'; ctx.textAlign = 'left';
+      // トモダチ表の名前はスコア表と同じ並び・同じ表記にする
+      const dispName = (d.players[ri] && d.players[ri].name) || r.name;
+      ctx.fillText(dispName, X0 + 12, ry + RH / 2 - 16);
+      r.pts.forEach((v, i) => ct(colX(i) + HOLE_W / 2, ry + RH / 2 - 17, v === 0 ? '0' : fmtSigned(v), `33px ${FONT}`, v < 0 ? HS_RED : '#1e1e1e'));
+      ct(colX(9) + OUT_W / 2, ry + RH / 2 - 19, fmtSigned(r.total), `bold 38px ${FONT}`, r.total < 0 ? HS_RED : '#1e1e1e');
+      hline(ry + RH);
+    });
+    ctx.font = `26px ${FONT}`; ctx.fillStyle = HS_GRAY; ctx.textAlign = 'left';
+    ctx.fillText('賭け点はキャリー込み。ニアピン分は各ホールのポイントに含む', X0 + 12, ry + RH + 16);
+  }
+
+  ctx.font = `26px ${FONT}`; ctx.fillStyle = HS_GRAY; ctx.textAlign = 'center';
+  ctx.fillText('MyGolf ハーフシェア', W / 2, H - 44);
+  return cv;
+}
+
+// ハーフシェア画像を共有する。Web Share API（files）優先、非対応時はダウンロード。
+// 戻り値: 'shared' | 'downloaded'。ユーザーが共有をキャンセルした場合は AbortError を投げる。
+export async function shareHalfImage(data) {
+  const cv = drawHalfShareImage(data);
+  const blob = await new Promise((resolve, reject) =>
+    cv.toBlob(b => (b ? resolve(b) : reject(new Error('画像変換に失敗しました'))), 'image/png'));
+  const fileName = `ハーフスコア_${data.fileDate}_${data.halfName}.png`;
+  const file = new File([blob], fileName, { type: 'image/png' });
+  if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
+    await navigator.share({ files: [file], title: '前半スコア' });
+    return 'shared';
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return 'downloaded';
+}
+
 /* ---------------- 生成フロー ---------------- */
 
 function bytesToBase64(bytes) {

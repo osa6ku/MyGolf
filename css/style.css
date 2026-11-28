@@ -172,6 +172,9 @@ table.scorecard tr.sc-par td { color: #57606a; background: #fafafa; }
 .memo-row { display: flex; gap: 8px; align-items: stretch; }
 .memo-row textarea { flex: 1; margin: 0; width: auto; }
 .memo-row button { flex-shrink: 0; }
+
+/* v0.7.32: 打順バッジ（ホール入力画面の名前・スコアの前に表示） */
+.order-badge { display: inline-block; min-width: 20px; height: 20px; line-height: 20px; padding: 0 3px; border-radius: 50%; background: var(--green); color: #fff; font-size: 12px; font-weight: bold; text-align: center; vertical-align: 2px; margin-right: 4px; }
 .mod-row { flex-wrap: nowrap; }
 .mod-row .mini-label { flex-shrink: 0; font-size: 12px; }
 .mod-btn { font-size: 12px; padding: 6px 7px; white-space: nowrap; }

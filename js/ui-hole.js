@@ -9,6 +9,7 @@
 import { getState, scheduleSave, saveNow, rotateGeneration, totals, syncDerived } from './state.js';
 import { saveDraft } from './sync.js';
 import { calcTomodachi, playerList } from './game.js';
+import { buildHalfShareData, shareHalfImage } from './book.js';
 import { DEFAULT_CLUBS, SHOT_RESULTS } from './config.js';
 
 let onNavigate = () => {};
@@ -70,6 +71,20 @@ export function renderHole(root) {
   const tomo = calcTomodachi(s);
   const tomoHole = tomo ? tomo.perHole[i] : null;
   const names = playerList(s).map(p => p.name);
+  // 打順番号（v0.7.32）: 4人のときはトモダチ計算のそのホールの打順、4人以外は設定時の打順を全ホール共通で使う
+  const orderNumOf = (() => {
+    if (tomo) {
+      const ord = tomo.perHole[i].order; // ティー順のプレイヤーindex配列
+      return pi => ord.indexOf(pi) + 1;
+    }
+    const base = (s.game && s.game.order) || s.order || [];
+    const norm = n => String(n || '').replace(/\s/g, '');
+    return pi => { const ix = base.findIndex(n => norm(n) === norm(names[pi])); return ix >= 0 ? ix + 1 : 0; };
+  })();
+  const orderBadge = pi => { const n = orderNumOf(pi); return n > 0 ? `<span class="order-badge">${n}</span>` : ''; };
+  // 前半9Hの入力が全員分そろっているか（ハーフシェアボタンの表示条件）
+  const frontComplete = Array.from({ length: 9 }, (_, h) => h)
+    .every(h => (s.scores[h] || 0) > 0 && s.partners.every(p => (p.scores[h] || 0) > 0));
   const n2 = n => esc(String(n).replace(/\s/g, '').slice(0, 2)); // トモダチ表示は名前2文字
   const tomoShort = (tomo, hi) => {
     const r = tomo.perHole[hi];
@@ -102,7 +117,7 @@ export function renderHole(root) {
   ${tomoHole ? `<button type="button" id="open-tomo" class="tomo-bar btn-bar">A ${n2(names[tomoHole.teamA[0]])}・${n2(names[tomoHole.teamA[1]])} / B ${n2(names[tomoHole.teamB[0]])}・${n2(names[tomoHole.teamB[1]])} ｜ ${esc(tomoShort(tomo, i))} ｜ 本人 ${tomo.totals[0] > 0 ? '+' : ''}${tomo.totals[0]}pt</button>` : ''}
 
   <section class="card compact">
-    <div class="score-line">スコア <b>${s.scores[i] || 0}</b> ・ パット <b>${shots.length ? puttCount : (s.putts[i] || 0)}</b>${extras > 0 ? ` <span class="hint">（罰打 +${extras}）</span>` : ''}
+    <div class="score-line">${orderBadge(0)}スコア <b>${s.scores[i] || 0}</b> ・ パット <b>${shots.length ? puttCount : (s.putts[i] || 0)}</b>${extras > 0 ? ` <span class="hint">（罰打 +${extras}）</span>` : ''}
       <span class="hint">番手をタップ→結果をタップで1打記録</span></div>
     <div class="shots-list">${shots.map(shotBox).join('') || '<span class="hint">まだショットがありません</span>'}</div>
     <div class="club-grid">${DEFAULT_CLUBS.map(c =>
@@ -132,19 +147,21 @@ export function renderHole(root) {
   ${s.partners.length ? `<section class="card compact">
     ${s.partners.map((p, pi) => `
     <div class="elem-row">
-      <span class="partner-name">${esc(p.name)}</span>
+      <span class="partner-name">${orderBadge(pi + 1)}${esc(p.name)}</span>
       ${miniStepper('スコア', p.scores[i] || s.pars[i], 'p-score', `data-partner="${pi}"`)}
     </div>`).join('')}
   </section>` : ''}
 
   <section class="card compact memo-row">
-    <textarea id="hole-memo" rows="1" placeholder="ホールメモ">${esc(s.holeMemos[i])}</textarea>
+    <textarea id="hole-memo" rows="3" placeholder="ホールメモ">${esc(s.holeMemos[i])}</textarea>
     <button type="button" id="hole-confirm" class="primary">このホールを確定</button>
   </section>
 
   <div class="hole-actions">
     <button type="button" id="go-finish">確認・終了へ</button>
+    ${frontComplete ? '<button type="button" id="half-share-btn">📤 前半をシェア</button>' : ''}
   </div>
+  ${frontComplete ? '<p id="half-share-msg" class="hint"></p>' : ''}
   ${modalOpen === 'score' ? buildScoreModal(s) : ''}
   ${modalOpen === 'tomo' && tomo ? buildTomoModal(s, tomo) : ''}
   ${modalOpen === 'holes' ? buildHolePickerModal(s) : ''}`;
@@ -385,6 +402,23 @@ function bindHoleEvents(root) {
 
   const finishBtn = root.querySelector('#go-finish');
   if (finishBtn) finishBtn.addEventListener('click', () => onNavigate('finish'));
+
+  // ハーフでシェア（v0.7.32）: 前半9Hのスコアカード画像を作って共有する
+  const halfBtn = root.querySelector('#half-share-btn');
+  if (halfBtn) halfBtn.addEventListener('click', async () => {
+    if (halfBtn.disabled) return;
+    halfBtn.disabled = true;
+    const msg = root.querySelector('#half-share-msg');
+    try {
+      const data = buildHalfShareData(s, calcTomodachi(s));
+      const res = await shareHalfImage(data);
+      if (msg) msg.textContent = res === 'shared' ? '前半のスコアカードを共有しました。' : '共有に対応していないため、画像をダウンロードしました。';
+    } catch (e) {
+      if (e && e.name === 'AbortError') { /* 共有シートを閉じただけ */ }
+      else if (msg) msg.textContent = '共有できませんでした：' + (e.message || e);
+    }
+    halfBtn.disabled = false;
+  });
 
   // ホール名タップでホール選択モーダル（移動だけ。確定はしない）
   const holeTitle = root.querySelector('#hole-title');
