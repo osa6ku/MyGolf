@@ -687,6 +687,146 @@ export async function shareHalfImage(data) {
   return 'downloaded';
 }
 
+/* ---------------- 累積PDFの保全（保存前ガード／作り直し） ---------------- */
+
+// マイスコア時代のページ数。マイスコア時代は終了済みのため固定（アーカイブの土台）。
+// 累積PDF = MyGolf で記録したラウンドのページ（新しい順）＋ この 176 ページ。
+export const MYSCORE_BOOK_PAGES = 176;
+
+function parseJsonField(v, fallback) {
+  if (v == null) return fallback;
+  if (typeof v === 'string') {
+    try { return JSON.parse(v); } catch { return fallback; }
+  }
+  return v;
+}
+
+// スコアブック1ページ分の PDF バイト列を作る（generateArtifacts と作り直しで共通）
+async function makeBookPagePdf(data) {
+  const jpgBytes = await canvasToBytes(drawBookPage(data), 'image/jpeg', 0.92);
+  const { PDFDocument } = window.PDFLib;
+  const pageDoc = await PDFDocument.create();
+  const page = pageDoc.addPage([841.89, 595.28]); // A4横 (pt)
+  const img = await pageDoc.embedJpg(jpgBytes);
+  page.drawImage(img, { x: 0, y: 0, width: 841.89, height: 595.28 });
+  return pageDoc.save();
+}
+
+// 保存前ガード：bytes が本物の PDF で、ページ数が想定どおりか検証する。
+// 2026-11-28 に 4 バイトの壊れた内容で累積PDFが上書きされた事故の再発防止。
+// 戻り値 { ok:true, pages } / { ok:false, error }
+async function validateBookPdf(bytes, expectedPages) {
+  if (!bytes || !bytes.length) return { ok: false, error: 'データが空です' };
+  if (bytes.length < 1000) return { ok: false, error: `サイズが小さすぎます（${bytes.length}バイト）` };
+  if (!(bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)) {
+    return { ok: false, error: 'PDFの開始マーカー（%PDF）がありません' };
+  }
+  try {
+    const doc = await window.PDFLib.PDFDocument.load(bytes);
+    const pages = doc.getPageCount();
+    if (pages !== expectedPages) {
+      return { ok: false, error: `ページ数が想定と違います（${pages}ページ／想定${expectedPages}ページ）` };
+    }
+    return { ok: true, pages };
+  } catch (e) {
+    return { ok: false, error: 'PDFとして読み込めませんでした（' + (e.message || e) + '）' };
+  }
+}
+
+// アプリが発行する round_id の形式（R{日付8桁}_{コースID}_{時刻6桁}）。
+// 移行・手作業バックフィルのラウンドは数値のみ／別形式の ID を持つため、
+// この形式に一致するものだけを「MyGolf で記録したラウンド」とみなす。
+const APP_ROUND_ID = /^R\d{8}_\d+_\d{6}$/;
+export function isAppEraRoundId(roundId) {
+  return APP_ROUND_ID.test(String(roundId || ''));
+}
+
+// 保存済みレコード（getRound の戻り値）から表示用トモダチ結果を作る。
+// MyGolf のラウンドは打順とニアピンだけが保存されるため、スコアから再計算する（history.js と同じ手順）。
+export function tomoForAppRecord(record, calcTomodachiFn) {
+  const game = parseJsonField(record.game_json, null);
+  if (!game || !game.initial_order || typeof calcTomodachiFn !== 'function') return null;
+  const order = String(game.initial_order).split(',')
+    .map(x => x.trim()).filter(Boolean)
+    .map(x => { const m = x.match(/^\d+\s*[:：]\s*(.+)$/); return m ? m[1].trim() : x; });
+  const d = buildBookData(record, null);
+  const npObj = {};
+  Object.entries(d.nearpin || {}).forEach(([h, n]) => { npObj['H' + h] = n; });
+  const hj = parseJsonField(record.holes_json, {}) || {};
+  const calc = calcTomodachiFn({
+    scores: hj.scores || [],
+    pars: hj.pars || [],
+    partners: d.partners.map(p => ({ name: p.name, scores: p.scores || [] })),
+    game: { order, nearpin: npObj },
+  });
+  return calc ? tomoFromCalc(calc, order, d.nearpin) : null;
+}
+
+// 累積PDFの作り直し：MyGolf で記録した全ラウンドのページを DB から再生成し、
+// 現在のブック末尾のマイスコア時代 176 ページを引き継いで 1 ファイルに再構成する。
+// api = {fetchRounds, fetchRound, fetchScoreBook, saveScorebookPdf}、helpers = {calcTomodachi}
+// 戻り値 { pages, appCount, pdfUrl }。失敗時は Error を投げる（その場合、保存は行われない）。
+export async function rebuildScoreBook(api, helpers, onStatus) {
+  const status = t => { if (onStatus) onStatus(t); };
+  if (typeof window === 'undefined' || !window.PDFLib) throw new Error('PDF結合ライブラリ(pdf-lib)が未読込です');
+  const { PDFDocument } = window.PDFLib;
+
+  status('ラウンド一覧を取得中…');
+  const rounds = await api.fetchRounds();
+  const appRounds = (rounds || []).filter(r => isAppEraRoundId(r.round_id))
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) ||
+      String(b.round_id).localeCompare(String(a.round_id)));
+  if (!appRounds.length) throw new Error('MyGolfで記録したラウンドが見つかりませんでした');
+
+  status('現在のスコアブックを取得中…');
+  const existing = await api.fetchScoreBook();
+  if (!existing || !existing.exists || !existing.pdfBase64) {
+    throw new Error('現在のスコアブックが無いため、引き継ぐマイスコア時代のページがありません');
+  }
+  let bookDoc;
+  try {
+    bookDoc = await PDFDocument.load(base64ToBytes(existing.pdfBase64));
+  } catch (e) {
+    throw new Error('現在のスコアブックが読み込めませんでした（' + (e.message || e) + '）');
+  }
+  const totalNow = bookDoc.getPageCount();
+  if (totalNow < MYSCORE_BOOK_PAGES) {
+    throw new Error(`現在のスコアブックが${totalNow}ページしかなく、マイスコア時代の${MYSCORE_BOOK_PAGES}ページを引き継げません`);
+  }
+
+  const newDoc = await PDFDocument.create();
+  for (let i = 0; i < appRounds.length; i++) {
+    const r = appRounds[i];
+    status(`ページを再生成中…（${i + 1}/${appRounds.length}）${r.date} ${r.course_name || ''}`);
+    const rec = await api.fetchRound(r.round_id);
+    if (!rec) throw new Error(`ラウンドを取得できませんでした（${r.date} ${r.course_name || ''}）`);
+    const tomo = tomoForAppRecord(rec, helpers && helpers.calcTomodachi);
+    const pageBytes = await makeBookPagePdf(buildBookData(rec, tomo));
+    const pageDoc = await PDFDocument.load(pageBytes);
+    const [copied] = await newDoc.copyPages(pageDoc, [0]);
+    newDoc.addPage(copied);
+  }
+
+  status('マイスコア時代のページを引き継ぎ中…');
+  const tailIdx = [];
+  for (let p = totalNow - MYSCORE_BOOK_PAGES; p < totalNow; p++) tailIdx.push(p);
+  const tail = await newDoc.copyPages(bookDoc, tailIdx);
+  tail.forEach(pg => newDoc.addPage(pg));
+
+  const mergedBytes = await newDoc.save();
+  const expected = appRounds.length + MYSCORE_BOOK_PAGES;
+  const v = await validateBookPdf(mergedBytes, expected);
+  if (!v.ok) throw new Error(`保存前チェックで異常を検出したため保存しませんでした（${v.error}）`);
+
+  status('スコアブックを保存中…');
+  const saved = await api.saveScorebookPdf({
+    mergedPdfBase64: bytesToBase64(mergedBytes),
+    existingFileId: existing.fileId || null,
+    fileName: 'MyGolfスコアブック.pdf',
+  });
+  return { pages: expected, appCount: appRounds.length, pdfUrl: saved.pdfUrl || existing.url || null };
+}
+
 /* ---------------- 生成フロー ---------------- */
 
 function bytesToBase64(bytes) {
@@ -739,18 +879,14 @@ export async function generateArtifacts(record, tomo, api, onStatus) {
   try {
     if (typeof window === 'undefined' || !window.PDFLib) throw new Error('PDF結合ライブラリ(pdf-lib)が未読込です');
     status('スコアブックを作成中…');
-    const jpgBytes = await canvasToBytes(drawBookPage(data), 'image/jpeg', 0.92);
     const { PDFDocument } = window.PDFLib;
-    const pageDoc = await PDFDocument.create();
-    const page = pageDoc.addPage([841.89, 595.28]); // A4横 (pt)
-    const img = await pageDoc.embedJpg(jpgBytes);
-    page.drawImage(img, { x: 0, y: 0, width: 841.89, height: 595.28 });
-    const pageBytes = await pageDoc.save();
+    const pageBytes = await makeBookPagePdf(data);
 
     status('スコアブックを取得中…');
     const existing = await api.fetchScoreBook();
     let mergedBytes = pageBytes;
     let existingFileId = null;
+    let expectedPages = 1; // 単独作成の場合。結合できたら既存ページ数＋1 になる
     if (existing && existing.exists && existing.pdfBase64) {
       try {
         status('スコアブックに結合中…');
@@ -758,6 +894,7 @@ export async function generateArtifacts(record, tomo, api, onStatus) {
         const newDoc = await PDFDocument.load(pageBytes);
         const [copied] = await bookDoc.copyPages(newDoc, [0]);
         bookDoc.insertPage(0, copied);
+        expectedPages = bookDoc.getPageCount();
         mergedBytes = await bookDoc.save();
         existingFileId = existing.fileId || null;
         out.bookUrl = existing.url || null; // 保存失敗時のフォールバック表示用
@@ -769,6 +906,9 @@ export async function generateArtifacts(record, tomo, api, onStatus) {
         existingFileId = null;
       }
     }
+    // v0.7.33 保存前ガード：壊れた内容で既存ブックを上書きしない（2026-11-28 の事故対策）
+    const v = await validateBookPdf(mergedBytes, expectedPages);
+    if (!v.ok) throw new Error(`保存前チェックで異常を検出したため保存しませんでした（${v.error}）`);
     status('スコアブックを保存中…');
     const saved = await api.saveScorebookPdf({
       mergedPdfBase64: bytesToBase64(mergedBytes),

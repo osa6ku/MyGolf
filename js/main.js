@@ -2,14 +2,14 @@
 import { openDb, getMeta, setMeta } from './db.js';
 import { APP_VERSION, ROUND_RECORDS_URL } from './config.js';
 import { getState, setState, loadCurrent, saveNow, scheduleSave, totals, toRoundRecord, clearCurrent, summarize, materializePartnerPars } from './state.js';
-import { gasUrl, setGasUrl, pendingList, flushPending, queuePending, saveRoundNow, fetchScoreBook, saveScorebookPdf, saveShareImage } from './sync.js';
+import { gasUrl, setGasUrl, pendingList, flushPending, queuePending, saveRoundNow, fetchScoreBook, saveScorebookPdf, saveShareImage, fetchRounds, fetchRound } from './sync.js';
 import { syncMaster, masterCount, getMembers, getPlayedCourses } from './master.js';
 import { renderSetup, setSetupStartHandler } from './ui-setup.js';
 import { renderHole, setHoleNavHandler, resetHoleModal } from './ui-hole.js';
 import { calcTomodachi } from './game.js';
 import { renderRestore, setRestoreHandler } from './ui-restore.js';
 import { exportRoundJson } from './export.js';
-import { generateArtifacts, tomoFromCalc } from './book.js';
+import { generateArtifacts, tomoFromCalc, rebuildScoreBook } from './book.js';
 import { renderBooks } from './books.js';
 import { renderHistory } from './history.js';
 
@@ -144,6 +144,7 @@ async function renderHome() {
       </div>
       <p id="book-pdf-msg"></p>
       <div id="book-pdf-links"></div>
+      <p><button type="button" id="book-rebuild-btn">📚 累積PDFを作り直す</button></p>
     </div>
     <p class="home-foot">ローカル保存: ${esc(lastLocal || '—')} / クラウド: ${esc(lastDraft || '—')} / マスタ: ${mc} 件</p>`;
   const resume = $('#resume-btn');
@@ -209,6 +210,30 @@ async function renderHome() {
       if (win) win.close();
       if (msg) msg.textContent = '累積PDFがまだありません。';
       bookPdfBtn.disabled = false;
+    }
+  });
+  const rebuildBtn = $('#book-rebuild-btn');
+  if (rebuildBtn) rebuildBtn.addEventListener('click', async () => {
+    if (rebuildBtn.disabled) return;
+    if (!confirm('累積PDFを作り直します。MyGolfで記録したラウンドのページをすべて再生成し、マイスコア時代のページ（176ページ）を引き継いで1つのPDFに再構成します。数分かかることがあります。実行しますか？')) return;
+    rebuildBtn.disabled = true;
+    const msg = $('#book-pdf-msg');
+    try {
+      const res = await rebuildScoreBook(
+        { fetchRounds, fetchRound, fetchScoreBook, saveScorebookPdf },
+        { calcTomodachi },
+        t => { if (msg) msg.textContent = t; });
+      if (res.pdfUrl) {
+        pdfUrl = res.pdfUrl;
+        await setMeta('scorebookPdfUrl', res.pdfUrl);
+        const linksEl = $('#book-pdf-links');
+        if (linksEl) linksEl.innerHTML = `<p><a class="btn-link" href="${esc(res.pdfUrl)}" target="_blank" rel="noopener">📄 累積PDFを開く</a></p>`;
+      }
+      if (msg) msg.textContent = `作り直しが完了しました（全${res.pages}ページ：MyGolf ${res.appCount}ページ＋マイスコア ${res.pages - res.appCount}ページ）。`;
+    } catch (e) {
+      if (msg) msg.textContent = `作り直しに失敗しました：${e.message || e}`;
+    } finally {
+      rebuildBtn.disabled = false;
     }
   });
   const flush = $('#flush-btn');
@@ -396,6 +421,7 @@ async function renderSettings() {
 
 // 変更履歴（バージョン表示ボタンのモーダル用。新しい順）
 const CHANGELOG = [
+  ['0.7.33', '2026-11-29', ['累積PDFの保存前チェックを追加：保存するPDFが本物か（形式・サイズ・ページ数）を検証し、異常があれば保存しないようにした。壊れた内容で上書きされる事故の再発防止', 'ホームに「累積PDFを作り直す」ボタンを追加：MyGolfで記録した全ラウンドのページを記録データから再生成し、マイスコア時代の176ページを引き継いで累積PDFを1ファイルに再構成できるようにした']],
   ['0.7.32', '2026-11-29', ['ホール入力画面に打順番号を表示：同伴者は名前の先頭、本人は「スコア」の前に、そのホールの打順（1〜4番）をバッジで表示する。4人のときはトモダチのローテーション（前ホールまでのスコア順）、4人以外は設定時の打順を全ホール共通で使う', '「前半をシェア」を追加：前半9ホールの入力が全員分そろうと、ホール入力画面にボタンが出て、前半のスコアカード画像（スコア表・本人のパット・ニアピン・トモダチのホール別ポイント）を作成してそのまま共有できる', 'ホールメモ欄の初期表示を3行分の高さにした。入力済みメモが1行で切れて読めない問題への対策']],
   ['0.7.31', '2026-11-26', ['Android（Pixel）で全画面のスクロールができなくなる事象への対策。横スクロール防止の指定（overflow-x: hidden）が Android Chrome でページ全体のスクロールを止めてしまうため、スクロールを妨げない clip 指定に切り替えた']],
   ['0.7.30', '2026-11-26', ['コース選択が確定した時点で、検索欄のキーボードを明示的に閉じるよう修正した。Android（Pixel）でコース検索のあとにキーボードを閉じる際の表示崩れにより、スクロールや入力ができなくなる事象への対策。プレー済みコースをプルダウンから選んだ場合も同じ処理を通る']],
