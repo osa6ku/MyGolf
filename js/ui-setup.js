@@ -1,5 +1,5 @@
 // ラウンド設定：コース選択（プレー済みリスト＋新規はインクリメンタルサーチ）、条件、同伴者、打順（常時）、端末間復元オプション
-// v0.3: トモダチの使用オプションは廃止。4人なら開始時に自動でゲームを作る。打順はトモダチと無関係に常時設定する。
+// v0.3: トモダチの使用オプションは廃止。2人以上なら開始時に自動でゲームを作る（トモダチ計算は4人のみ、ニアピン記録は2人以上）。打順はトモダチと無関係に常時設定する。
 import { searchCourses, getMembers, getPlayedCourses, addCustomCourse } from './master.js';
 import { newRoundState, setState, getState, clearCurrent, saveNow, overwritePrevGeneration, summarize } from './state.js';
 import { fetchDraft, saveDraft } from './sync.js';
@@ -42,7 +42,7 @@ export async function renderSetup(root) {
   <section class="card">
     <h3>同伴者（最大3名）</h3>
     <div id="partner-slots"></div>
-    <p class="hint">4人そろうと、トモダチ計算を自動で行います（設定は不要です）。</p>
+    <p class="hint">4人そろうと、トモダチ計算を自動で行います（設定は不要です）。ニアピンは2人以上で記録できます。</p>
   </section>
   <section class="card">
     <h3>打順</h3>
@@ -128,8 +128,9 @@ export async function renderSetup(root) {
     const partners = collectPartners(root);
     const order = JSON.parse(root.querySelector('#order-list').dataset.order || '[]');
     const finalOrder = order.length ? order : playerNames(root);
-    // 4人のときだけトモダチ（自動）。打順そのものは人数によらず保持する。
-    const game = partners.length === 3 ? newGame(finalOrder) : null;
+    // ゲームは2人以上で作る：トモダチ計算は4人のときだけだが、ニアピン記録の入れ物として使う。
+    // 打順そのものは人数によらず保持する。
+    const game = partners.length >= 1 ? newGame(finalOrder) : null;
     const state = newRoundState({
       date: root.querySelector('#f-date').value,
       course_id: selectedCourse.course_id,
@@ -396,7 +397,7 @@ async function renderCurrentSetup(root, s) {
   <section class="card">
     <h3>同伴者（最大3名）</h3>
     <div id="partner-slots"></div>
-    <p class="hint">名前が同じ同伴者は、入力済みスコアを引き継ぎます。4人そろうとトモダチ計算を自動で行います。</p>
+    <p class="hint">名前が同じ同伴者は、入力済みスコアを引き継ぎます。4人そろうとトモダチ計算を自動で行います。ニアピンは2人以上で記録できます。</p>
   </section>
   <section class="card">
     <h3>打順</h3>
@@ -506,8 +507,8 @@ async function renderCurrentSetup(root, s) {
       ? { partner_id: i + 1, name, scores: oldByName[name].scores, putts: oldByName[name].putts }
       : { partner_id: i + 1, name, scores: Array.from({ length: 18 }, () => 0), putts: Array.from({ length: 18 }, () => null) });
     next.order = finalOrder;
-    // ゲーム：4人ならニアピンの記録を引き継いで再構築、それ以外は解除
-    if (newNames.length === 3) {
+    // ゲーム：2人以上ならニアピンの記録を引き継いで再構築、1人なら解除
+    if (newNames.length >= 1) {
       const g = newGame(finalOrder);
       if (s.game) {
         if (s.game.nearpin) g.nearpin = s.game.nearpin;

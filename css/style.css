@@ -323,3 +323,13 @@ table.scorecard th { background: #dcefe1; }
    空白が出る副作用があったため v0.7.20 で撤回。上部のモヤはiOS側の表示として
    受け入れる（2026-11-22 本人判断）。地色は本文とそろえる */
 html { background: #f0f5f0; }
+
+/* ラウンド記録（内蔵ビュー）v0.7.34 */
+.rec-filters { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 10px; }
+.rec-filters label { font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.rec-filters select { width: auto; margin: 0; font-size: 14px; padding: 6px; }
+.rec-kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.rec-kpi-box { background: #f0f5f0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 4px; text-align: center; }
+.rec-kpi-num { display: block; font-size: 20px; font-weight: bold; }
+.rec-kpi-label { display: block; font-size: 11px; color: #57606a; }
+.score-table td.rec-name { text-align: left; }

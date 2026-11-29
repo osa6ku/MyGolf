@@ -47,7 +47,7 @@ export function newRoundState(setup) {
       putts: empty18(null),
     })),
     order: setup.order || null, // 打順（全人数分。シャッフル/手動設定の結果）
-    game: setup.game || null, // {type:'tomodachi', order:[names], nearpin:{H3:name}, dragon:{}} ※4人のときだけ作る
+    game: setup.game || null, // {type:'tomodachi', order:[names], nearpin:{H3:name}, dragon:{}} ※2人以上で作る（トモダチ計算は4人のみ、ニアピン記録は2人以上）
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };

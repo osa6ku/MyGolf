@@ -12,6 +12,7 @@ import { exportRoundJson } from './export.js';
 import { generateArtifacts, tomoFromCalc, rebuildScoreBook } from './book.js';
 import { renderBooks } from './books.js';
 import { renderHistory } from './history.js';
+import { renderRecords, setRecordsSheetHandler } from './records.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const $ = sel => document.querySelector(sel);
@@ -96,6 +97,7 @@ function show(screen) {
   if (screen === 'home') renderHome();
   if (screen === 'books') renderBooks($('#books-body'));
   if (screen === 'history') renderHistory($('#history-body'));
+  if (screen === 'records') renderRecords($('#records-body'));
   if (screen === 'hole') { resetHoleModal(); renderHole($('#screen-hole')); }
   if (screen === 'finish') renderFinish();
   if (screen === 'settings') renderSettings();
@@ -179,7 +181,7 @@ async function renderHome() {
   $('#new-btn').addEventListener('click', async () => { await renderSetup($('#screen-setup')); show('setup'); });
   $('#books-btn').addEventListener('click', () => show('books'));
   $('#history-btn').addEventListener('click', () => show('history'));
-  $('#records-btn').addEventListener('click', () => openGoogleSheet(ROUND_RECORDS_URL));
+  $('#records-btn').addEventListener('click', () => show('records'));
   const bookPdfBtn = $('#book-pdf-btn');
   if (bookPdfBtn) bookPdfBtn.addEventListener('click', async () => {
     if (bookPdfBtn.disabled) return;
@@ -421,7 +423,7 @@ async function renderSettings() {
 
 // 変更履歴（バージョン表示ボタンのモーダル用。新しい順）
 const CHANGELOG = [
-  ['0.7.33', '2026-11-29', ['累積PDFの保存前チェックを追加：保存するPDFが本物か（形式・サイズ・ページ数）を検証し、異常があれば保存しないようにした。壊れた内容で上書きされる事故の再発防止', 'ホームに「累積PDFを作り直す」ボタンを追加：MyGolfで記録した全ラウンドのページを記録データから再生成し、マイスコア時代の176ページを引き継いで累積PDFを1ファイルに再構成できるようにした']],
+  ['0.7.34', '2026-11-29', ['ニアピンを2〜3人でも記録できるようにした：パー3のホールで獲得者を選べ、スコアブックにも掲載される（ポイント計算は4人のトモダチのみで、少人数では付けない）', '「ラウンド記録」をアプリ内表示に変更：期間・コース・同伴者で絞り込みでき、平均スコアやベスト、年別・コース別・同伴者別の集計をアプリ内で完結して見られるようにした。スプレッドシート版は記録画面内のボタンから開ける（同伴者別の表示にはGASの更新が必要）']],
   ['0.7.32', '2026-11-29', ['ホール入力画面に打順番号を表示：同伴者は名前の先頭、本人は「スコア」の前に、そのホールの打順（1〜4番）をバッジで表示する。4人のときはトモダチのローテーション（前ホールまでのスコア順）、4人以外は設定時の打順を全ホール共通で使う', '「前半をシェア」を追加：前半9ホールの入力が全員分そろうと、ホール入力画面にボタンが出て、前半のスコアカード画像（スコア表・本人のパット・ニアピン・トモダチのホール別ポイント）を作成してそのまま共有できる', 'ホールメモ欄の初期表示を3行分の高さにした。入力済みメモが1行で切れて読めない問題への対策']],
   ['0.7.31', '2026-11-26', ['Android（Pixel）で全画面のスクロールができなくなる事象への対策。横スクロール防止の指定（overflow-x: hidden）が Android Chrome でページ全体のスクロールを止めてしまうため、スクロールを妨げない clip 指定に切り替えた']],
   ['0.7.30', '2026-11-26', ['コース選択が確定した時点で、検索欄のキーボードを明示的に閉じるよう修正した。Android（Pixel）でコース検索のあとにキーボードを閉じる際の表示崩れにより、スクロールや入力ができなくなる事象への対策。プレー済みコースをプルダウンから選んだ場合も同じ処理を通る']],
@@ -596,6 +598,7 @@ async function init() {
   setSetupStartHandler(() => show('hole'));
   setHoleNavHandler(screen => show(screen));
   setRestoreHandler(() => show('hole'));
+  setRecordsSheetHandler(() => openGoogleSheet(ROUND_RECORDS_URL));
 
   document.querySelectorAll('[data-nav]').forEach(btn => {
     btn.addEventListener('click', async () => {
