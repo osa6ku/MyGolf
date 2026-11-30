@@ -12,6 +12,18 @@ export function setRecordsSheetHandler(fn) { _openSheet = fn; }
 const _filters = { year: '', course: '', partner: '' };
 
 // --- 集計（純粋関数） ---
+// DB側に文字列で入っている数値（例：パット '40'）があると reduce が文字列連結になり
+// 平均が Infinity 化する事故があったため、取り込み時に必ず数値化する（v0.7.36）。
+const numOrNull = v => {
+  if (v == null || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+export function normalizeRounds(rounds) {
+  return (rounds || []).map(r => ({ ...r, score: numOrNull(r.score), putts: numOrNull(r.putts) }));
+}
+// 18ホール完走ラウンドか（ホール数が分かる場合のみ判定。分からない場合は完走として扱う）
+const isFull = r => r.holes == null || r.holes >= 18;
 const scored = rounds => rounds.filter(r => r.score != null);
 const avg1 = vals => vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length * 10) / 10 : null;
 
@@ -24,11 +36,13 @@ export function filterRounds(rounds, f) {
 
 export function summarizeRounds(rounds) {
   const sc = scored(rounds);
+  // ベストは18ホール完走ラウンドだけを対象にする（9H部分レコードの 64 などが混ざらないように）
+  const full = sc.filter(isFull);
   const withPutts = rounds.filter(r => r.putts != null);
   return {
     count: rounds.length,
     avgScore: avg1(sc.map(r => r.score)),
-    bestScore: sc.length ? Math.min(...sc.map(r => r.score)) : null,
+    bestScore: full.length ? Math.min(...full.map(r => r.score)) : null,
     avgPutts: avg1(withPutts.map(r => r.putts)),
   };
 }
@@ -43,10 +57,11 @@ function groupStats(rounds, keyOf) {
   }
   return [...map.entries()].map(([key, rs]) => {
     const sc = scored(rs);
+    const full = sc.filter(isFull);
     return {
       key, count: rs.length,
       avgScore: avg1(sc.map(r => r.score)),
-      bestScore: sc.length ? Math.min(...sc.map(r => r.score)) : null,
+      bestScore: full.length ? Math.min(...full.map(r => r.score)) : null,
     };
   });
 }
@@ -82,7 +97,7 @@ export async function renderRecords(root) {
   if (_cache) { renderView(root, _cache); return; }
   root.innerHTML = '<div class="card"><p>読み込み中…</p></div>';
   try {
-    _cache = await fetchRounds();
+    _cache = normalizeRounds(await fetchRounds());
     renderView(root, _cache);
   } catch (e) {
     root.innerHTML = `<div class="card"><h3>ラウンド記録</h3>` +
@@ -92,7 +107,11 @@ export async function renderRecords(root) {
 
 function optionsHtml(values, current, allLabel) {
   return `<option value="">${allLabel}</option>` +
-    values.map(v => `<option value="${esc(v)}" ${v === current ? 'selected' : ''}>${esc(v)}</option>`).join('');
+    values.map(v => {
+      const val = typeof v === 'object' ? v.value : v;
+      const label = typeof v === 'object' ? v.label : v;
+      return `<option value="${esc(val)}" ${val === current ? 'selected' : ''}>${esc(label)}</option>`;
+    }).join('');
 }
 
 function statsTableHtml(title, head, rows) {
@@ -102,9 +121,46 @@ function statsTableHtml(title, head, rows) {
     rows.join('') + `</table></section>`;
 }
 
+// --- 分析コーナー（v0.7.36：データが充実したらクラブ別などもここへ足していく受け皿） ---
+function analysisHtml(rounds) {
+  const full = scored(rounds).filter(isFull);
+  if (!full.length) return '';
+  const bands = [['〜99', s => s <= 99], ['100–109', s => s >= 100 && s <= 109],
+                 ['110–119', s => s >= 110 && s <= 119], ['120〜', s => s >= 120]];
+  const bandRows = bands.map(([label, f]) => {
+    const n = full.filter(r => f(r.score)).length;
+    const pct = Math.round(n / full.length * 100);
+    return `<div class="rec-band"><span class="rec-band-label">${label}</span>` +
+      `<span class="rec-band-bar"><span style="width:${pct}%"></span></span>` +
+      `<span class="rec-band-num">${n}回</span></div>`;
+  }).join('');
+  const byYear = new Map();
+  for (const r of rounds) {
+    if (r.putts == null) continue;
+    const y = String(r.date || '').slice(0, 4);
+    if (!y) continue;
+    if (!byYear.has(y)) byYear.set(y, []);
+    byYear.get(y).push(r.putts);
+  }
+  const puttRows = [...byYear.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([y, ps]) => `<tr><td>${esc(y)}年</td><td>${avg1(ps)}</td></tr>`).join('');
+  const best3 = [...full].sort((a, b) => a.score - b.score || String(a.date).localeCompare(String(b.date)))
+    .slice(0, 3)
+    .map(r => `<tr><td>${esc(r.date)}</td><td class="rec-name">${esc(r.course_name)}</td><td>${r.score}</td></tr>`).join('');
+  return `<section class="card"><h3>分析</h3>
+    <h4>スコア帯（18ホール完走のみ）</h4>${bandRows}
+    ${puttRows ? `<h4>年別 平均パット</h4><table class="score-table"><tr><th>年</th><th>平均パット</th></tr>${puttRows}</table>` : ''}
+    ${best3 ? `<h4>ベスト3</h4><table class="score-table"><tr><th>日付</th><th>コース</th><th>スコア</th></tr>${best3}</table>` : ''}
+    <p class="hint">クラブ別飛距離などの分析は、今後このコーナーに追加されます。</p>
+  </section>`;
+}
+
 function renderView(root, rounds) {
   const years = [...new Set(rounds.map(r => String(r.date || '').slice(0, 4)).filter(Boolean))].sort().reverse();
-  const courses = [...new Set(rounds.map(r => r.course_name).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
+  // コースはラウンド数の多い順に並べ、件数も表示する（v0.7.36）
+  const courseStats = groupByCourse(rounds);
+  const courses = courseStats.map(g => g.key);
+  const courseOptions = courseStats.map(g => ({ value: g.key, label: `${g.key}（${g.count}）` }));
   const hasPartners = rounds.some(r => (r.partners || []).length);
   const partnerNames = hasPartners
     ? [...new Set(rounds.flatMap(r => (r.partners || []).map(p => p.name)))].sort((a, b) => a.localeCompare(b, 'ja'))
@@ -130,7 +186,7 @@ function renderView(root, rounds) {
       <h3>ラウンド記録</h3>
       <div class="rec-filters">
         <label>期間 <select id="rec-f-year">${optionsHtml(years, _filters.year, '全期間')}</select></label>
-        <label>コース <select id="rec-f-course">${optionsHtml(courses, _filters.course, '全コース')}</select></label>
+        <label>コース <select id="rec-f-course">${optionsHtml(courseOptions, _filters.course, '全コース')}</select></label>
         ${hasPartners ? `<label>同伴者 <select id="rec-f-partner">${optionsHtml(partnerNames, _filters.partner, '全員')}</select></label>` : ''}
       </div>
       <div class="rec-kpi">
@@ -144,6 +200,7 @@ function renderView(root, rounds) {
     ${statsTableHtml('年別', ['年', '回数', '平均', 'ベスト'], yearRows)}
     ${statsTableHtml('コース別', ['コース', '回数', '平均', 'ベスト'], courseRows)}
     ${hasPartners ? statsTableHtml('同伴者別', ['同伴者', '回数', '本人平均', '同伴者平均'], partnerRows) : ''}
+    ${analysisHtml(filtered)}
     <section class="card">
       <p class="hint">詳しい集計（グラフなど）はスプレッドシート版で見られます。</p>
       <button type="button" id="rec-sheet-btn">スプレッドシートで開く</button>

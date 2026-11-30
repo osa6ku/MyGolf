@@ -325,9 +325,15 @@ table.scorecard th { background: #dcefe1; }
 html { background: #f0f5f0; }
 
 /* ラウンド記録（内蔵ビュー）v0.7.34 */
-.rec-filters { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 10px; }
-.rec-filters label { font-size: 13px; display: flex; align-items: center; gap: 6px; }
-.rec-filters select { width: auto; margin: 0; font-size: 14px; padding: 6px; }
+.rec-filters { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.rec-filters label { font-size: 13px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.rec-filters select { flex: 1; min-width: 0; width: auto; margin: 0; font-size: 14px; padding: 6px; }
+.rec-band { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
+.rec-band-label { flex: 0 0 4.5em; }
+.rec-band-bar { flex: 1; background: #eef2ee; border-radius: 4px; height: 12px; overflow: hidden; }
+.rec-band-bar > span { display: block; height: 100%; background: #3d8b4f; }
+.rec-band-num { flex: 0 0 3em; text-align: right; }
+.card h4 { margin: 14px 0 6px; font-size: 14px; }
 .rec-kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .rec-kpi-box { background: #f0f5f0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 4px; text-align: center; }
 .rec-kpi-num { display: block; font-size: 20px; font-weight: bold; }

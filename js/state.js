@@ -140,8 +140,9 @@ export function syncDerived(s, i) {
   s.scores[i] = shots.reduce((a, sh) => a + shotStrokes(sh), 0);
   s.putts[i] = shots.filter(sh => sh.club === 'PT').length;
   s.clubs[i] = shots.length ? shots[0].club : '';
-  s.ob[i] = shots.filter(sh => sh.ob).length;
-  s.pen[i] = shots.filter(sh => sh.pen).length + shots.filter(sh => sh.pre4).length;
+  // プレ4はOBとして数える（2026-11-30 本人裁定）。打数計算（shotStrokes）では従来どおり +2。
+  s.ob[i] = shots.filter(sh => sh.ob || sh.pre4).length;
+  s.pen[i] = shots.filter(sh => sh.pen).length;
   s.bunker[i] = shots.filter(sh => sh.isBunker).length;
   const first = shots[0];
   s.fw[i] = (s.pars[i] >= 4 && first && first.res) ? (FW_FROM_RES[first.res] || null) : null;
