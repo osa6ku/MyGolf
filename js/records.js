@@ -10,6 +10,8 @@ let _openSheet = () => {};
 export function setRecordsSheetHandler(fn) { _openSheet = fn; }
 
 const _filters = { year: '', course: '', partner: '' };
+// アコーディオンの開閉状態（フィルタ変更で再描画しても保つ。v0.7.37）
+const _openSections = new Set();
 
 // --- 集計（純粋関数） ---
 // DB側に文字列で入っている数値（例：パット '40'）があると reduce が文字列連結になり
@@ -114,11 +116,14 @@ function optionsHtml(values, current, allLabel) {
     }).join('');
 }
 
-function statsTableHtml(title, head, rows) {
+// 各コーナーはアコーディオン（見出しタップで開閉）。上部メニューからも開いて移動できる（v0.7.37）
+function statsTableHtml(id, title, head, rows) {
   if (!rows.length) return '';
-  return `<section class="card"><h3>${title}</h3><table class="score-table">` +
+  const open = _openSections.has(id);
+  return `<section class="card rec-acc" id="rec-sec-${id}"><h3 class="rec-acc-head" data-acc="${id}">${title}<span class="rec-acc-arrow">${open ? '▾' : '▸'}</span></h3>` +
+    `<div class="rec-acc-body" ${open ? '' : 'hidden'}><table class="score-table">` +
     `<tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>` +
-    rows.join('') + `</table></section>`;
+    rows.join('') + `</table></div></section>`;
 }
 
 // --- 分析コーナー（v0.7.36：データが充実したらクラブ別などもここへ足していく受け皿） ---
@@ -147,11 +152,14 @@ function analysisHtml(rounds) {
   const best3 = [...full].sort((a, b) => a.score - b.score || String(a.date).localeCompare(String(b.date)))
     .slice(0, 3)
     .map(r => `<tr><td>${esc(r.date)}</td><td class="rec-name">${esc(r.course_name)}</td><td>${r.score}</td></tr>`).join('');
-  return `<section class="card"><h3>分析</h3>
+  const open = _openSections.has('analysis');
+  return `<section class="card rec-acc" id="rec-sec-analysis"><h3 class="rec-acc-head" data-acc="analysis">分析<span class="rec-acc-arrow">${open ? '▾' : '▸'}</span></h3>
+    <div class="rec-acc-body" ${open ? '' : 'hidden'}>
     <h4>スコア帯（18ホール完走のみ）</h4>${bandRows}
     ${puttRows ? `<h4>年別 平均パット</h4><table class="score-table"><tr><th>年</th><th>平均パット</th></tr>${puttRows}</table>` : ''}
     ${best3 ? `<h4>ベスト3</h4><table class="score-table"><tr><th>日付</th><th>コース</th><th>スコア</th></tr>${best3}</table>` : ''}
     <p class="hint">クラブ別飛距離などの分析は、今後このコーナーに追加されます。</p>
+    </div>
   </section>`;
 }
 
@@ -180,10 +188,23 @@ function renderView(root, rounds) {
     `<tr><td class="rec-name">${esc(g.key)}</td><td>${g.count}</td><td>${fmt(g.avgScore)}</td><td>${fmt(g.bestScore)}</td></tr>`);
   const partnerRows = groupByPartner(filtered).map(g =>
     `<tr><td class="rec-name">${esc(g.key)}</td><td>${g.count}</td><td>${fmt(g.avgSelf)}</td><td>${fmt(g.avgPartner)}</td></tr>`);
+  const analysis = analysisHtml(filtered);
+
+  // セクションメニュー（タップでそのコーナーを開いて移動する。v0.7.37）
+  const navItems = [
+    ...(yearRows.length ? [['year', '年別']] : []),
+    ...(courseRows.length ? [['course', 'コース別']] : []),
+    ...(hasPartners && partnerRows.length ? [['partner', '同伴者別']] : []),
+    ...(analysis ? [['analysis', '分析']] : []),
+  ];
+  const navHtml = navItems.length
+    ? `<nav class="rec-nav">${navItems.map(([id, label]) => `<button type="button" data-nav="${id}">${label}</button>`).join('')}</nav>`
+    : '';
 
   root.innerHTML = `
     <section class="card">
       <h3>ラウンド記録</h3>
+      ${navHtml}
       <div class="rec-filters">
         <label>期間 <select id="rec-f-year">${optionsHtml(years, _filters.year, '全期間')}</select></label>
         <label>コース <select id="rec-f-course">${optionsHtml(courseOptions, _filters.course, '全コース')}</select></label>
@@ -197,10 +218,10 @@ function renderView(root, rounds) {
       </div>
       ${!hasPartners ? '<p class="hint">同伴者別の集計は、GAS（getRounds）の更新後に表示されます。</p>' : ''}
     </section>
-    ${statsTableHtml('年別', ['年', '回数', '平均', 'ベスト'], yearRows)}
-    ${statsTableHtml('コース別', ['コース', '回数', '平均', 'ベスト'], courseRows)}
-    ${hasPartners ? statsTableHtml('同伴者別', ['同伴者', '回数', '本人平均', '同伴者平均'], partnerRows) : ''}
-    ${analysisHtml(filtered)}
+    ${statsTableHtml('year', '年別', ['年', '回数', '平均', 'ベスト'], yearRows)}
+    ${statsTableHtml('course', 'コース別', ['コース', '回数', '平均', 'ベスト'], courseRows)}
+    ${hasPartners ? statsTableHtml('partner', '同伴者別', ['同伴者', '回数', '本人平均', '同伴者平均'], partnerRows) : ''}
+    ${analysis}
     <section class="card">
       <p class="hint">詳しい集計（グラフなど）はスプレッドシート版で見られます。</p>
       <button type="button" id="rec-sheet-btn">スプレッドシートで開く</button>
@@ -218,4 +239,23 @@ function renderView(root, rounds) {
   const pSel = root.querySelector('#rec-f-partner');
   if (pSel) pSel.addEventListener('change', onFilter);
   root.querySelector('#rec-sheet-btn').addEventListener('click', () => _openSheet());
+
+  // アコーディオン開閉とメニューの配線（v0.7.37）
+  const setOpen = (id, open) => {
+    const sec = root.querySelector(`#rec-sec-${id}`);
+    if (!sec) return;
+    if (open) _openSections.add(id); else _openSections.delete(id);
+    const body = sec.querySelector('.rec-acc-body');
+    if (body) body.hidden = !open;
+    const arrow = sec.querySelector('.rec-acc-arrow');
+    if (arrow) arrow.textContent = open ? '▾' : '▸';
+  };
+  root.querySelectorAll('.rec-acc-head').forEach(h =>
+    h.addEventListener('click', () => setOpen(h.dataset.acc, !_openSections.has(h.dataset.acc))));
+  root.querySelectorAll('[data-nav]').forEach(b =>
+    b.addEventListener('click', () => {
+      setOpen(b.dataset.nav, true);
+      const sec = root.querySelector(`#rec-sec-${b.dataset.nav}`);
+      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
 }
