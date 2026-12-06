@@ -1,7 +1,11 @@
 // ラウンド記録（内蔵ビュー）：getRounds の一覧データだけで集計を表示する（引継書タスク 4-5）。
 // スプレッドシート「ゴルフ ラウンド記録」は Mac 用に残置し、スマホではこのビューで完結させる。
 // 肥大化を避けるため、既存の fetchRounds を再利用し、依存は追加しない。
-import { fetchRounds } from './sync.js';
+// クラブ別（v0.7.38）だけはショット記録が必要なため、開いたときに getRound をラウンド単位で
+// 取得して集計する（取得結果は IndexedDB にキャッシュし、次回以降は差分だけ取得する）。
+import { fetchRounds, fetchRound } from './sync.js';
+import { getMeta, setMeta } from './db.js';
+import { DEFAULT_CLUBS } from './config.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -94,6 +98,136 @@ export function groupByPartner(rounds) {
   })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key, 'ja'));
 }
 
+// --- クラブ別集計（v0.7.38） ---
+// MyGolf のショット記録（holes_json.shots）にはクラブ名と結果だけで、飛距離は含まれない。
+// そのため集計できるのは使用本数と最終使用日だけであり、飛距離は「データなし」として扱う
+// （飛距離の記録は Garmin 連携で作るスコアブック側にのみ存在する）。
+const NON_CLUB_MARKERS = new Set(['バンカー', 'プレ4', 'OB', 'ペナ', '1ペナ']);
+function canonClub(raw) {
+  const c = String(raw || '').trim();
+  if (!c) return '';
+  const hit = DEFAULT_CLUBS.find(d => d.toLowerCase() === c.toLowerCase());
+  return hit || c;
+}
+// 1ラウンド分のレコードからクラブ別使用本数を数える（パット系とマーカーは除く）
+export function clubCountsFromRecord(record) {
+  let hj = record && record.holes_json;
+  if (typeof hj === 'string') { try { hj = JSON.parse(hj); } catch (e) { hj = null; } }
+  const counts = {};
+  for (const hole of (hj && hj.shots) || []) {
+    for (const sh of hole || []) {
+      const c = canonClub(sh && sh.club);
+      if (!c || c === 'PT' || c === 'PT外' || NON_CLUB_MARKERS.has(c)) continue;
+      counts[c] = (counts[c] || 0) + 1;
+    }
+  }
+  return counts;
+}
+// entries: [{date, counts}] → [{club, count, last}]（バッグ構成の順 → その他は本数順）
+export function aggregateClubs(entries) {
+  const map = new Map();
+  for (const e of entries || []) {
+    for (const [club, n] of Object.entries(e.counts || {})) {
+      if (!map.has(club)) map.set(club, { club, count: 0, last: '' });
+      const a = map.get(club);
+      a.count += n;
+      if (e.date && e.date > a.last) a.last = e.date;
+    }
+  }
+  const order = c => { const i = DEFAULT_CLUBS.indexOf(c); return i < 0 ? 100 : i; };
+  return [...map.values()].sort((a, b) =>
+    order(a.club) - order(b.club) || b.count - a.count || a.club.localeCompare(b.club, 'ja'));
+}
+
+// ラウンド単位のクラブ本数キャッシュ（メモリ＋IndexedDB。ラウンドは保存後に変わらない前提）
+let _clubPerRound = null; // Map<round_id, {date, counts}>
+let _clubLoad = null;     // {status:'loading'|'done', done, total, failed}
+const _clubFailed = new Set();
+
+async function loadClubCache() {
+  if (_clubPerRound) return _clubPerRound;
+  _clubPerRound = new Map();
+  try {
+    const saved = await getMeta('clubCountsV1', null);
+    if (saved) for (const [id, v] of Object.entries(saved)) _clubPerRound.set(id, v);
+  } catch (e) { /* キャッシュが読めなくても取得し直せばよい */ }
+  return _clubPerRound;
+}
+
+function updateClubProgress(root) {
+  const el = root.querySelector('#rec-club-status');
+  if (el && _clubLoad) {
+    el.textContent = `ショット記録を読み込み中… ${_clubLoad.done}/${_clubLoad.total} ラウンド`;
+  }
+}
+
+async function ensureClubData(root, rounds) {
+  if (_clubLoad && _clubLoad.status === 'loading') return;
+  const cache = await loadClubCache();
+  const targets = rounds.filter(r => !cache.has(r.round_id) && !_clubFailed.has(r.round_id));
+  if (!targets.length) {
+    _clubLoad = { status: 'done', done: rounds.length, total: rounds.length, failed: 0 };
+    if (document.body.contains(root)) renderView(root, _cache);
+    return;
+  }
+  _clubLoad = { status: 'loading', done: rounds.length - targets.length, total: rounds.length, failed: 0 };
+  if (document.body.contains(root)) renderView(root, _cache); // 進捗表示に切り替える
+  updateClubProgress(root);
+  let idx = 0;
+  const worker = async () => {
+    while (idx < targets.length) {
+      const r = targets[idx++];
+      try {
+        const rec = await fetchRound(r.round_id);
+        cache.set(r.round_id, { date: r.date, counts: clubCountsFromRecord(rec) });
+      } catch (e) {
+        _clubLoad.failed++;
+        _clubFailed.add(r.round_id); // 今回は諦める（次回表示時に再挑戦）
+      }
+      _clubLoad.done++;
+      updateClubProgress(root);
+    }
+  };
+  await Promise.all(Array.from({ length: 5 }, worker));
+  _clubLoad.status = 'done';
+  try { await setMeta('clubCountsV1', Object.fromEntries(cache)); } catch (e) { /* 保存失敗は次回再取得で吸収 */ }
+  if (document.body.contains(root)) renderView(root, _cache);
+}
+
+function clubNeedsLoad(filtered) {
+  if (_clubLoad && _clubLoad.status === 'loading') return false;
+  if (!_clubPerRound) return true;
+  return filtered.some(r => !_clubPerRound.has(r.round_id) && !_clubFailed.has(r.round_id));
+}
+
+function clubSectionHtml(filtered) {
+  const open = _openSections.has('clubs');
+  let body;
+  if (_clubLoad && _clubLoad.status === 'done' && _clubPerRound && !clubNeedsLoad(filtered)) {
+    const entries = filtered.map(r => _clubPerRound.get(r.round_id)).filter(Boolean);
+    const rows = aggregateClubs(entries);
+    const roundsWithShots = entries.filter(e => Object.keys(e.counts || {}).length).length;
+    const totalShots = rows.reduce((a, r) => a + r.count, 0);
+    if (rows.length) {
+      const trs = rows.map(r =>
+        `<tr><td>${esc(r.club)}</td><td>${r.count}</td><td>—</td><td>—</td><td>${esc(r.last || '—')}</td></tr>`).join('');
+      body = `<table class="score-table"><tr><th>クラブ</th><th>本数</th><th>平均(yd)</th><th>最大(yd)</th><th>最終使用</th></tr>${trs}</table>` +
+        `<p class="hint">集計対象：${filtered.length}ラウンド中、ショット記録のある${roundsWithShots}ラウンド・計${totalShots}打（フィルタ連動）。` +
+        `飛距離は MyGolf のショット記録に含まれていないため表示できません（飛距離は Garmin 連携のスコアブック側の記録です）。` +
+        `パット（PT）とグリーン外パット（PT外）は除いて集計しています。` +
+        `MyScore 時代のラウンドはショット記録が部分的なため、本数が少なめに出ます。</p>`;
+    } else {
+      body = '<p class="hint">この条件ではショット記録のあるラウンドがありません。</p>';
+    }
+  } else if (_clubLoad && (_clubLoad.status === 'loading' || clubNeedsLoad(filtered))) {
+    body = `<p class="hint" id="rec-club-status">ショット記録を読み込み中… ${_clubLoad.done}/${_clubLoad.total} ラウンド</p>`;
+  } else {
+    body = '<p class="hint">開くとショット記録を読み込んで集計します（初回はラウンド数分の取得で少し時間がかかります。次回からはキャッシュで速くなります）。</p>';
+  }
+  return `<section class="card rec-acc" id="rec-sec-clubs"><h3 class="rec-acc-head" data-acc="clubs">クラブ別<span class="rec-acc-arrow">${open ? '▾' : '▸'}</span></h3>` +
+    `<div class="rec-acc-body" ${open ? '' : 'hidden'}>${body}</div></section>`;
+}
+
 // --- 画面 ---
 export async function renderRecords(root) {
   if (_cache) { renderView(root, _cache); return; }
@@ -158,7 +292,7 @@ function analysisHtml(rounds) {
     <h4>スコア帯（18ホール完走のみ）</h4>${bandRows}
     ${puttRows ? `<h4>年別 平均パット</h4><table class="score-table"><tr><th>年</th><th>平均パット</th></tr>${puttRows}</table>` : ''}
     ${best3 ? `<h4>ベスト3</h4><table class="score-table"><tr><th>日付</th><th>コース</th><th>スコア</th></tr>${best3}</table>` : ''}
-    <p class="hint">クラブ別飛距離などの分析は、今後このコーナーに追加されます。</p>
+    <p class="hint">クラブ別の使用本数は「クラブ別」コーナーで見られます。</p>
     </div>
   </section>`;
 }
@@ -189,22 +323,22 @@ function renderView(root, rounds) {
   const partnerRows = groupByPartner(filtered).map(g =>
     `<tr><td class="rec-name">${esc(g.key)}</td><td>${g.count}</td><td>${fmt(g.avgSelf)}</td><td>${fmt(g.avgPartner)}</td></tr>`);
   const analysis = analysisHtml(filtered);
+  const clubs = clubSectionHtml(filtered);
 
-  // セクションメニュー（タップでそのコーナーを開いて移動する。v0.7.37）
+  // セクションリボン（タップでそのコーナーを開いて移動する。v0.7.37／v0.7.38で上部固定化）
   const navItems = [
     ...(yearRows.length ? [['year', '年別']] : []),
     ...(courseRows.length ? [['course', 'コース別']] : []),
     ...(hasPartners && partnerRows.length ? [['partner', '同伴者別']] : []),
     ...(analysis ? [['analysis', '分析']] : []),
+    ['clubs', 'クラブ別'],
   ];
-  const navHtml = navItems.length
-    ? `<nav class="rec-nav">${navItems.map(([id, label]) => `<button type="button" data-nav="${id}">${label}</button>`).join('')}</nav>`
-    : '';
+  const navHtml = `<nav class="rec-nav">${navItems.map(([id, label]) => `<button type="button" data-nav="${id}">${label}</button>`).join('')}</nav>`;
 
   root.innerHTML = `
+    ${navHtml}
     <section class="card">
       <h3>ラウンド記録</h3>
-      ${navHtml}
       <div class="rec-filters">
         <label>期間 <select id="rec-f-year">${optionsHtml(years, _filters.year, '全期間')}</select></label>
         <label>コース <select id="rec-f-course">${optionsHtml(courseOptions, _filters.course, '全コース')}</select></label>
@@ -222,6 +356,7 @@ function renderView(root, rounds) {
     ${statsTableHtml('course', 'コース別', ['コース', '回数', '平均', 'ベスト'], courseRows)}
     ${hasPartners ? statsTableHtml('partner', '同伴者別', ['同伴者', '回数', '本人平均', '同伴者平均'], partnerRows) : ''}
     ${analysis}
+    ${clubs}
     <section class="card">
       <p class="hint">詳しい集計（グラフなど）はスプレッドシート版で見られます。</p>
       <button type="button" id="rec-sheet-btn">スプレッドシートで開く</button>
@@ -250,12 +385,22 @@ function renderView(root, rounds) {
     const arrow = sec.querySelector('.rec-acc-arrow');
     if (arrow) arrow.textContent = open ? '▾' : '▸';
   };
+  const maybeLoadClubs = id => {
+    if (id === 'clubs' && clubNeedsLoad(filtered)) ensureClubData(root, filtered);
+  };
   root.querySelectorAll('.rec-acc-head').forEach(h =>
-    h.addEventListener('click', () => setOpen(h.dataset.acc, !_openSections.has(h.dataset.acc))));
+    h.addEventListener('click', () => {
+      const open = !_openSections.has(h.dataset.acc);
+      setOpen(h.dataset.acc, open);
+      if (open) maybeLoadClubs(h.dataset.acc);
+    }));
   root.querySelectorAll('[data-nav]').forEach(b =>
     b.addEventListener('click', () => {
       setOpen(b.dataset.nav, true);
+      maybeLoadClubs(b.dataset.nav);
       const sec = root.querySelector(`#rec-sec-${b.dataset.nav}`);
       if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
+  // フィルタ変更で再描画された際、クラブ別が開いたままなら不足分を取得する
+  if (_openSections.has('clubs')) maybeLoadClubs('clubs');
 }

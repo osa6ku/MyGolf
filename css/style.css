@@ -339,9 +339,11 @@ html { background: #f0f5f0; }
 .rec-kpi-num { display: block; font-size: 20px; font-weight: bold; }
 .rec-kpi-label { display: block; font-size: 11px; color: #57606a; }
 .score-table td.rec-name { text-align: left; }
-.rec-nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+/* リボンは記録ビュー上部に固定し、どのコーナーを開いていても常時表示する（v0.7.38）。
+   ヘッダ（sticky, 約45px＋セーフエリア）の下に張り付くよう top を合わせる。 */
+.rec-nav { display: flex; flex-wrap: wrap; gap: 6px; position: sticky; top: calc(45px + env(safe-area-inset-top)); z-index: 9; background: #f6f8fa; padding: 8px 0; margin: 0 0 10px; }
 .rec-nav button { font-size: 13px; padding: 6px 14px; border-radius: 999px; }
-.rec-acc { scroll-margin-top: 10px; }
+.rec-acc { scroll-margin-top: calc(108px + env(safe-area-inset-top)); }
 .rec-acc-head { cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
 .rec-acc-arrow { color: #57606a; font-size: 14px; }
 .rec-acc-body { margin-top: 10px; }
