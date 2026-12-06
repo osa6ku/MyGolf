@@ -7,8 +7,37 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 
 function parseName(name) {
   // ScoreBook_2026-11-20_ゴールデンレイクス.html
-  const m = String(name).replace(/\.html$/i, '').match(/^ScoreBook_(\d{4}-\d{2}-\d{2})_(.+)$/);
-  return m ? { date: m[1], course: m[2] } : { date: '', course: name };
+  const base = String(name).replace(/\.html$/i, '');
+  const m = base.match(/^ScoreBook_(\d{4}-\d{2}-\d{2})_(.+)$/);
+  if (m) return { date: m[1], course: m[2] };
+  // ScoreBook_2026-11-20.html（コース名なし。ビューア側フォルダの旧名）
+  const bare = base.match(/^ScoreBook_(\d{4}-\d{2}-\d{2})$/);
+  if (bare) return { date: bare[1], course: '' };
+  return { date: '', course: name };
+}
+
+// 同じ日付のラウンドが複数フォルダに置かれていると GAS の一覧に重複して
+// 返ってくる（GAS は Drive 全体をファイル名で検索するため）。
+// 日付で1件に寄せ、コース名付きのファイル名を優先する（v0.7.40）。
+function dedupeBooks(files) {
+  const byDate = new Map();
+  const noDate = [];
+  for (const f of files) {
+    const p = parseName(f.name);
+    if (!p.date) { noDate.push(f); continue; }
+    const cur = byDate.get(p.date);
+    if (!cur) { byDate.set(p.date, f); continue; }
+    const curP = parseName(cur.name);
+    const hasCourse = p.course ? 1 : 0;
+    const curHasCourse = curP.course ? 1 : 0;
+    if (hasCourse > curHasCourse ||
+        (hasCourse === curHasCourse && String(f.modified || '') > String(cur.modified || ''))) {
+      byDate.set(p.date, f);
+    }
+  }
+  const dated = [...byDate.values()].sort((a, b) =>
+    parseName(b.name).date.localeCompare(parseName(a.name).date));
+  return dated.concat(noDate);
 }
 
 export async function renderBooks(root) {
@@ -30,7 +59,7 @@ export async function renderBooks(root) {
       return;
     }
     msg.textContent = '';
-    for (const f of data.files) {
+    for (const f of dedupeBooks(data.files)) {
       const p = parseName(f.name);
       const b = document.createElement('button');
       b.type = 'button';
