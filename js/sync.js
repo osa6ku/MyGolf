@@ -138,3 +138,11 @@ export async function fetchRound(id) {
   const data = await call('getRound', null, 'GET', 2, 10000, { id });
   return data.record;
 }
+
+// Garminショット飛距離の全件（クラブ別集計用、v0.7.39）。
+// GAS 未更新（旧デプロイ）の間は unknown action で失敗するので、呼び出し側で
+// 失敗を吸収し、飛距離なし表示にフォールバックすること。
+export async function fetchShotDistances() {
+  const data = await call('getShotDistances', null, 'GET', 2);
+  return data.shots || [];
+}

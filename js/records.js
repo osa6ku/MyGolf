@@ -3,7 +3,7 @@
 // 肥大化を避けるため、既存の fetchRounds を再利用し、依存は追加しない。
 // クラブ別（v0.7.38）だけはショット記録が必要なため、開いたときに getRound をラウンド単位で
 // 取得して集計する（取得結果は IndexedDB にキャッシュし、次回以降は差分だけ取得する）。
-import { fetchRounds, fetchRound } from './sync.js';
+import { fetchRounds, fetchRound, fetchShotDistances } from './sync.js';
 import { getMeta, setMeta } from './db.js';
 import { DEFAULT_CLUBS } from './config.js';
 
@@ -98,10 +98,12 @@ export function groupByPartner(rounds) {
   })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key, 'ja'));
 }
 
-// --- クラブ別集計（v0.7.38） ---
+// --- クラブ別集計（v0.7.38／飛距離は v0.7.39） ---
 // MyGolf のショット記録（holes_json.shots）にはクラブ名と結果だけで、飛距離は含まれない。
-// そのため集計できるのは使用本数と最終使用日だけであり、飛距離は「データなし」として扱う
-// （飛距離の記録は Garmin 連携で作るスコアブック側にのみ存在する）。
+// 使用本数と最終使用日はそこから集計する。飛距離は Garmin の検出ショットを別シート
+// （ShotDistances）に取り込んだものを使い、クラブごとに平均・最大を出す（v0.7.39）。
+// 飛距離の集計対象はスコアブックと同じ規則：kind が 'id'（同定）/'ref'（推定）のものと、
+// 'unknown' でもクラブ名が単一に絞れている（'/' を含まない）ものだけを含める。
 const NON_CLUB_MARKERS = new Set(['バンカー', 'プレ4', 'OB', 'ペナ', '1ペナ']);
 function canonClub(raw) {
   const c = String(raw || '').trim();
@@ -123,16 +125,32 @@ export function clubCountsFromRecord(record) {
   }
   return counts;
 }
-// entries: [{date, counts}] → [{club, count, last}]（バッグ構成の順 → その他は本数順）
+// entries: [{date, counts, dists}] → [{club, count, last, distN, avgDist, maxDist}]
+// （バッグ構成の順 → その他は本数順）。dists は [{club, dist}]（Garmin飛距離、対象分のみ）
 export function aggregateClubs(entries) {
   const map = new Map();
+  const ensure = club => {
+    if (!map.has(club)) map.set(club, { club, count: 0, last: '', distN: 0, distSum: 0, maxDist: null });
+    return map.get(club);
+  };
   for (const e of entries || []) {
     for (const [club, n] of Object.entries(e.counts || {})) {
-      if (!map.has(club)) map.set(club, { club, count: 0, last: '' });
-      const a = map.get(club);
+      const a = ensure(club);
       a.count += n;
       if (e.date && e.date > a.last) a.last = e.date;
     }
+    for (const d of e.dists || []) {
+      if (!d || !Number.isFinite(d.dist)) continue;
+      const a = ensure(d.club);
+      a.distN++;
+      a.distSum += d.dist;
+      if (a.maxDist == null || d.dist > a.maxDist) a.maxDist = d.dist;
+      if (e.date && e.date > a.last) a.last = e.date;
+    }
+  }
+  for (const a of map.values()) {
+    a.avgDist = a.distN ? Math.round(a.distSum / a.distN) : null;
+    delete a.distSum;
   }
   const order = c => { const i = DEFAULT_CLUBS.indexOf(c); return i < 0 ? 100 : i; };
   return [...map.values()].sort((a, b) =>
@@ -154,6 +172,46 @@ async function loadClubCache() {
   return _clubPerRound;
 }
 
+// Garmin飛距離（ラウンド単位）。Map<round_id, [{club, dist}]>
+// 集計に含める kind の規則はスコアブックと同一（上記コメント参照）。
+let _clubDist = null;
+let _distState = 'idle'; // idle | loading | done
+
+function distShotsForAggregation(shots) {
+  const byRound = new Map();
+  for (const s of shots || []) {
+    const clubRaw = String((s && s.club) || '');
+    const club = canonClub(clubRaw);
+    const dist = Number(s && s.dist_yd);
+    if (!club || !Number.isFinite(dist)) continue;
+    const kind = String((s && s.kind) || 'id');
+    if (!(kind === 'id' || kind === 'ref' || (kind === 'unknown' && !clubRaw.includes('/')))) continue;
+    if (!byRound.has(s.round_id)) byRound.set(s.round_id, []);
+    byRound.get(s.round_id).push({ club, dist });
+  }
+  return byRound;
+}
+
+async function loadDistances() {
+  if (_distState === 'loading' || _distState === 'done') return;
+  _distState = 'loading';
+  try {
+    const shots = await fetchShotDistances();
+    _clubDist = distShotsForAggregation(shots);
+    try { await setMeta('clubDistV1', Object.fromEntries(_clubDist)); } catch (e) { /* 保存失敗は次回取得で吸収 */ }
+  } catch (e) {
+    // GAS 未更新・通信失敗時はキャッシュで代替する（無ければ飛距離なし表示）
+    if (!_clubDist) {
+      try {
+        const saved = await getMeta('clubDistV1', null);
+        if (saved) _clubDist = new Map(Object.entries(saved));
+      } catch (e2) { /* 読めなくても本数集計は続行できる */ }
+    }
+    if (!_clubDist) _clubDist = new Map();
+  }
+  _distState = 'done';
+}
+
 function updateClubProgress(root) {
   const el = root.querySelector('#rec-club-status');
   if (el && _clubLoad) {
@@ -167,6 +225,7 @@ async function ensureClubData(root, rounds) {
   const targets = rounds.filter(r => !cache.has(r.round_id) && !_clubFailed.has(r.round_id));
   if (!targets.length) {
     _clubLoad = { status: 'done', done: rounds.length, total: rounds.length, failed: 0 };
+    await loadDistances();
     if (document.body.contains(root)) renderView(root, _cache);
     return;
   }
@@ -189,6 +248,7 @@ async function ensureClubData(root, rounds) {
     }
   };
   await Promise.all(Array.from({ length: 5 }, worker));
+  await loadDistances();
   _clubLoad.status = 'done';
   try { await setMeta('clubCountsV1', Object.fromEntries(cache)); } catch (e) { /* 保存失敗は次回再取得で吸収 */ }
   if (document.body.contains(root)) renderView(root, _cache);
@@ -196,6 +256,7 @@ async function ensureClubData(root, rounds) {
 
 function clubNeedsLoad(filtered) {
   if (_clubLoad && _clubLoad.status === 'loading') return false;
+  if (_distState === 'idle') return true;
   if (!_clubPerRound) return true;
   return filtered.some(r => !_clubPerRound.has(r.round_id) && !_clubFailed.has(r.round_id));
 }
@@ -204,16 +265,24 @@ function clubSectionHtml(filtered) {
   const open = _openSections.has('clubs');
   let body;
   if (_clubLoad && _clubLoad.status === 'done' && _clubPerRound && !clubNeedsLoad(filtered)) {
-    const entries = filtered.map(r => _clubPerRound.get(r.round_id)).filter(Boolean);
+    const entries = filtered.map(r => {
+      const c = _clubPerRound.get(r.round_id);
+      if (!c) return null;
+      return { date: c.date, counts: c.counts, dists: (_clubDist && _clubDist.get(r.round_id)) || [] };
+    }).filter(Boolean);
     const rows = aggregateClubs(entries);
     const roundsWithShots = entries.filter(e => Object.keys(e.counts || {}).length).length;
     const totalShots = rows.reduce((a, r) => a + r.count, 0);
+    const distRounds = entries.filter(e => (e.dists || []).length).length;
+    const distShots = rows.reduce((a, r) => a + r.distN, 0);
     if (rows.length) {
       const trs = rows.map(r =>
-        `<tr><td>${esc(r.club)}</td><td>${r.count}</td><td>—</td><td>—</td><td>${esc(r.last || '—')}</td></tr>`).join('');
+        `<tr><td>${esc(r.club)}</td><td>${r.count}</td><td>${r.avgDist != null ? r.avgDist : '—'}</td><td>${r.maxDist != null ? r.maxDist : '—'}</td><td>${esc(r.last || '—')}</td></tr>`).join('');
       body = `<table class="score-table"><tr><th>クラブ</th><th>本数</th><th>平均(yd)</th><th>最大(yd)</th><th>最終使用</th></tr>${trs}</table>` +
         `<p class="hint">集計対象：${filtered.length}ラウンド中、ショット記録のある${roundsWithShots}ラウンド・計${totalShots}打（フィルタ連動）。` +
-        `飛距離は MyGolf のショット記録に含まれていないため表示できません（飛距離は Garmin 連携のスコアブック側の記録です）。` +
+        (distRounds
+          ? `飛距離（平均・最大）は Garmin で記録した${distRounds}ラウンド・${distShots}打から集計しています（同定・推定できたショットのみ）。`
+          : `飛距離は Garmin 記録を取り込んだラウンドから順次表示されます（この条件ではまだ対象ラウンドがありません）。`) +
         `パット（PT）とグリーン外パット（PT外）は除いて集計しています。` +
         `MyScore 時代のラウンドはショット記録が部分的なため、本数が少なめに出ます。</p>`;
     } else {
