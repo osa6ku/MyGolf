@@ -187,9 +187,18 @@ async function renderDetail(root, id) {
     const memos = (d.holeLines || [])
       .map((l, i) => (l.memo || l.shots) ? `<p>H${i + 1}：${esc(l.shots)}${l.memo ? `（${esc(l.memo)}）` : ''}</p>` : '')
       .filter(Boolean).join('');
+    // 一覧内での位置（前後ボタンとスワイプ移動で使う。v0.7.42 でボタンを追加）
+    const idx = (_listCache || []).findIndex(r => r.round_id === id);
+    const navBtns = idx >= 0 ? `
+        <span class="hist-nav">
+          <button type="button" id="hist-prev" aria-label="前のラウンド"${idx <= 0 ? ' disabled' : ''}>◀</button>
+          <button type="button" id="hist-next" aria-label="次のラウンド"${idx >= _listCache.length - 1 ? ' disabled' : ''}>▶</button>
+        </span>` : '';
     root.innerHTML = `
       <div class="card">
-        <button type="button" id="hist-back">← 一覧に戻る</button>
+        <div class="hist-head">
+          <button type="button" id="hist-back">← 一覧に戻る</button>${navBtns}
+        </div>
         <h3>${esc(d.courseName)}</h3>
         <p>${esc(d.date)} / ティー ${esc(d.tee)} / グリーン ${esc(d.green)} / ${esc(d.weather)}・風 ${esc(d.wind)}</p>
         ${stats ? `<p>${esc(stats)}</p>` : ''}
@@ -201,9 +210,13 @@ async function renderDetail(root, id) {
         ${memos ? `<h4>ホールメモ</h4>${memos}` : ''}
       </div>`;
     root.querySelector('#hist-back').addEventListener('click', () => renderList(root, _listCache || []));
+    // 前後ボタン（◀ ▶）でもスワイプと同じ移動をする（v0.7.42）
+    const prevBtn = root.querySelector('#hist-prev');
+    if (prevBtn && idx > 0) prevBtn.addEventListener('click', () => renderDetail(root, _listCache[idx - 1].round_id));
+    const nextBtn = root.querySelector('#hist-next');
+    if (nextBtn && idx >= 0 && idx < _listCache.length - 1) nextBtn.addEventListener('click', () => renderDetail(root, _listCache[idx + 1].round_id));
     // 左右スワイプで一覧の並び順どおり前後のラウンドへ移動する（v0.7.41）。
     // スコア表が横スクロールできる間はそちらが優先される（swipe.js 側で判定）。
-    const idx = (_listCache || []).findIndex(r => r.round_id === id);
     const card = root.querySelector('.card');
     if (idx >= 0 && card) {
       attachSwipeNav(card, {

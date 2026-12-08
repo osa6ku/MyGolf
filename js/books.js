@@ -77,12 +77,15 @@ export async function renderBooks(root) {
   }
 }
 
-// --- スコアブック表示中のスワイプ移動（v0.7.41） ---
+// --- スコアブック表示中のスワイプ移動（v0.7.41、判定を v0.7.42 で改修） ---
 // 一覧の並び順（日付の新しい順）のまま、左スワイプ＝次の1件、右スワイプ＝前の1件。
 // 表示本体は iframe のためタッチが親へ届かない。そこでスコアブックHTMLへ
 // スワイプ検出スクリプトを差し込み、postMessage で方向だけを受け取る。
 // 差し込むスクリプトにも「横スクロールできる要素がその方向へまだ動ける間は送らない」
 // 判定を入れてあるため、スコア表の横スクロールは妨げない。
+// v0.7.42：タッチ開始時点の scrollLeft を記録し、そのタッチで横スクロールが実際に
+// 動いた場合は送らない（スクロールして端まで行った拍子に切り替わる違和感への対策）。
+// バーには前後ボタン（◀ ▶）も追加し、タップでも移動できるようにした。
 let _books = [];
 let _bookIdx = -1;
 let _bookFrame = null;
@@ -90,7 +93,28 @@ let _bookLoadSeq = 0;
 
 const SWIPE_MSG_TYPE = 'mygolf-book-swipe';
 const SWIPE_INJECT = `<script>(function(){
-var sx=0, sy=0, tgt=null, on=false;
+var sx=0, sy=0, tgt=null, on=false, startScrolls=[];
+function collectScrolls(){
+  var list=[];
+  var el=tgt;
+  while(el && el.nodeType===1){
+    if(el.scrollWidth > el.clientWidth + 1) list.push([el, el.scrollLeft]);
+    el = el.parentElement;
+  }
+  var de = document.scrollingElement || document.documentElement;
+  if(de && de.scrollWidth > de.clientWidth + 1){
+    var seen=false;
+    for(var i=0;i<list.length;i++) if(list[i][0]===de) seen=true;
+    if(!seen) list.push([de, de.scrollLeft]);
+  }
+  return list;
+}
+function scrollMoved(){
+  for(var i=0;i<startScrolls.length;i++){
+    if(startScrolls[i][0].scrollLeft !== startScrolls[i][1]) return true;
+  }
+  return false;
+}
 function canFurther(dir){
   var el=tgt;
   while(el && el.nodeType===1){
@@ -112,6 +136,7 @@ function canFurther(dir){
 document.addEventListener('touchstart', function(e){
   if(e.touches.length!==1){ on=false; return; }
   sx=e.touches[0].clientX; sy=e.touches[0].clientY; tgt=e.target; on=true;
+  startScrolls=collectScrolls();
 }, {passive:true});
 document.addEventListener('touchend', function(e){
   if(!on) return; on=false;
@@ -119,6 +144,7 @@ document.addEventListener('touchend', function(e){
   var dx=t.clientX-sx, dy=t.clientY-sy;
   if(Math.abs(dx)<60 || Math.abs(dy)>40 || Math.abs(dy)*2>Math.abs(dx)) return;
   var dir = dx<0 ? 'next' : 'prev';
+  if(scrollMoved()) return;
   if(canFurther(dir)) return;
   parent.postMessage({type:'${SWIPE_MSG_TYPE}', dir:dir}, '*');
 }, {passive:true});
@@ -150,6 +176,10 @@ async function loadBook(idx) {
   if (!ov) return;
   const titleEl = ov.querySelector('.books-title');
   if (titleEl) titleEl.textContent = `${p.date} ${p.course}`;
+  const prevBtn = ov.querySelector('#books-prev');
+  const nextBtn = ov.querySelector('#books-next');
+  if (prevBtn) prevBtn.disabled = idx <= 0;
+  if (nextBtn) nextBtn.disabled = idx >= _books.length - 1;
   const load = ov.querySelector('#books-load');
   if (load) load.style.display = '';
   const seq = ++_bookLoadSeq;
@@ -175,11 +205,17 @@ function openBook(idx) {
     <div class="books-bar">
       <button type="button" id="books-close">← 戻る</button>
       <span class="books-title"></span>
+      <span class="books-nav">
+        <button type="button" id="books-prev" aria-label="前のスコアブック">◀</button>
+        <button type="button" id="books-next" aria-label="次のスコアブック">▶</button>
+      </span>
     </div>
     <div class="books-load" id="books-load">読み込み中…</div>
     <iframe class="books-frame" id="books-frame" sandbox="allow-scripts"></iframe>`;
   document.body.appendChild(ov);
   ov.querySelector('#books-close').addEventListener('click', closeBook);
+  ov.querySelector('#books-prev').addEventListener('click', () => goBook('prev'));
+  ov.querySelector('#books-next').addEventListener('click', () => goBook('next'));
   _bookFrame = ov.querySelector('#books-frame');
   window.addEventListener('message', onBookSwipeMessage);
   // バー部分など iframe 外のタッチはこちら側でも受ける（iframe 内は差し込みスクリプト担当）

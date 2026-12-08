@@ -1,6 +1,9 @@
-// 左右スワイプで前後の項目へ移動するための共通ヘルパー（v0.7.41）。
+// 左右スワイプで前後の項目へ移動するための共通ヘルパー（v0.7.41、判定を v0.7.42 で改修）。
 // 水平スクロールできる要素の上では、その要素がその方向へまだスクロールできる間は
-// 発火しない（スコア表などの閲覧を妨げない）。スクロール端まで来たときだけ移動する。
+// 発火しない（スコア表などの閲覧を妨げない）。
+// v0.7.42：そのタッチで横スクロールが実際に動いた場合は移動しない（スクロールして
+// 端まで行った拍子に切り替わる違和感への対策）。端に到達済みの状態から新たに始めた
+// スワイプ（スクロールが動かない）でのみ移動する。
 
 export const SWIPE_MIN_X = 60; // 発火に必要な水平移動量(px)
 export const SWIPE_MAX_Y = 40; // これを超える縦移動は縦スクロールとみなして発火しない
@@ -30,6 +33,27 @@ export function canScrollFurther(target, dir, boundary) {
   return false;
 }
 
+// スワイプ開始時点で、target から boundary までの祖先にある横スクロール可能な
+// 要素の scrollLeft を記録する（v0.7.42）。
+export function snapshotScrollLefts(target, boundary) {
+  const list = [];
+  let el = target;
+  while (el && el.nodeType === 1) {
+    if (el.scrollWidth > el.clientWidth + 1) {
+      list.push({ el, left: el.scrollLeft });
+    }
+    if (el === boundary) break;
+    el = el.parentElement;
+  }
+  return list;
+}
+
+// 記録時点からどれか1つでも scrollLeft が変わっていれば true。
+// そのタッチで横スクロールが実際に起きたことの判定に使う。
+export function scrollMovedSince(snapshot) {
+  return snapshot.some(s => s.el.scrollLeft !== s.left);
+}
+
 // 先頭／末尾で移動できないときの軽いバウンス表示
 export function bounce(el, dir) {
   if (!el || typeof el.animate !== 'function') return;
@@ -45,11 +69,13 @@ export function bounce(el, dir) {
 // 移動先が無い方向へスワイプした場合はバウンスだけ返す（ループしない）。
 export function attachSwipeNav(el, nav) {
   if (!el) return;
-  let sx = 0, sy = 0, startTarget = null, tracking = false;
+  let sx = 0, sy = 0, startTarget = null, startScrolls = [], tracking = false;
   el.addEventListener('touchstart', e => {
     if (e.touches.length !== 1) { tracking = false; return; }
     const t = e.touches[0];
-    sx = t.clientX; sy = t.clientY; startTarget = e.target; tracking = true;
+    sx = t.clientX; sy = t.clientY; startTarget = e.target;
+    startScrolls = snapshotScrollLefts(e.target, el);
+    tracking = true;
   }, { passive: true });
   el.addEventListener('touchend', e => {
     if (!tracking) return;
@@ -58,6 +84,9 @@ export function attachSwipeNav(el, nav) {
     if (!t) return;
     const dir = swipeDirection(t.clientX - sx, t.clientY - sy);
     if (!dir) return;
+    // そのタッチで横スクロールが実際に動いた場合は移動しない（v0.7.42）。
+    // 端に到達済みの状態から新たに始めたスワイプ（スクロールが動かない）でのみ移動する。
+    if (scrollMovedSince(startScrolls)) return;
     if (canScrollFurther(startTarget, dir, el)) return;
     const fn = dir === 'next' ? nav.next : nav.prev;
     if (fn) fn();
