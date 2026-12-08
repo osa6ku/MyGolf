@@ -2,6 +2,7 @@
 // 置き場所は Google Drive。ScoreBook 用 GAS が Drive からの一覧取得と
 // 中身の受け渡しを担い、この画面はその窓口（2026-11-20 v0.7.5）。
 import { SCOREBOOK_GAS_URL } from './config.js';
+import { attachSwipeNav, bounce } from './swipe.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -59,7 +60,8 @@ export async function renderBooks(root) {
       return;
     }
     msg.textContent = '';
-    for (const f of dedupeBooks(data.files)) {
+    _books = dedupeBooks(data.files);
+    _books.forEach((f, i) => {
       const p = parseName(f.name);
       const b = document.createElement('button');
       b.type = 'button';
@@ -67,15 +69,104 @@ export async function renderBooks(root) {
       b.innerHTML = `<span class="book-date">${esc(p.date)}</span>` +
         `<span class="book-course">${esc(p.course)}</span>` +
         `<span class="book-meta">${(f.size / 1048576).toFixed(1)} MB</span>`;
-      b.addEventListener('click', () => openBook(f.id, `${p.date} ${p.course}`));
+      b.addEventListener('click', () => openBook(i));
       listEl.appendChild(b);
-    }
+    });
   } catch (e) {
     msg.textContent = `一覧を取得できませんでした：${e.message || e}`;
   }
 }
 
-async function openBook(id, title) {
+// --- スコアブック表示中のスワイプ移動（v0.7.41） ---
+// 一覧の並び順（日付の新しい順）のまま、左スワイプ＝次の1件、右スワイプ＝前の1件。
+// 表示本体は iframe のためタッチが親へ届かない。そこでスコアブックHTMLへ
+// スワイプ検出スクリプトを差し込み、postMessage で方向だけを受け取る。
+// 差し込むスクリプトにも「横スクロールできる要素がその方向へまだ動ける間は送らない」
+// 判定を入れてあるため、スコア表の横スクロールは妨げない。
+let _books = [];
+let _bookIdx = -1;
+let _bookFrame = null;
+let _bookLoadSeq = 0;
+
+const SWIPE_MSG_TYPE = 'mygolf-book-swipe';
+const SWIPE_INJECT = `<script>(function(){
+var sx=0, sy=0, tgt=null, on=false;
+function canFurther(dir){
+  var el=tgt;
+  while(el && el.nodeType===1){
+    if(el.scrollWidth > el.clientWidth + 1){
+      var max = el.scrollWidth - el.clientWidth;
+      if(dir==='next' && el.scrollLeft < max - 1) return true;
+      if(dir==='prev' && el.scrollLeft > 1) return true;
+    }
+    el = el.parentElement;
+  }
+  var de = document.scrollingElement || document.documentElement;
+  if(de && de.scrollWidth > de.clientWidth + 1){
+    var dmax = de.scrollWidth - de.clientWidth;
+    if(dir==='next' && de.scrollLeft < dmax - 1) return true;
+    if(dir==='prev' && de.scrollLeft > 1) return true;
+  }
+  return false;
+}
+document.addEventListener('touchstart', function(e){
+  if(e.touches.length!==1){ on=false; return; }
+  sx=e.touches[0].clientX; sy=e.touches[0].clientY; tgt=e.target; on=true;
+}, {passive:true});
+document.addEventListener('touchend', function(e){
+  if(!on) return; on=false;
+  var t=e.changedTouches[0]; if(!t) return;
+  var dx=t.clientX-sx, dy=t.clientY-sy;
+  if(Math.abs(dx)<60 || Math.abs(dy)>40 || Math.abs(dy)*2>Math.abs(dx)) return;
+  var dir = dx<0 ? 'next' : 'prev';
+  if(canFurther(dir)) return;
+  parent.postMessage({type:'${SWIPE_MSG_TYPE}', dir:dir}, '*');
+}, {passive:true});
+})();<\/script>`;
+
+function injectSwipe(html) {
+  if (/<\/body>/i.test(html)) return html.replace(/<\/body>/i, SWIPE_INJECT + '</body>');
+  return html + SWIPE_INJECT;
+}
+
+function onBookSwipeMessage(e) {
+  if (!_bookFrame || e.source !== _bookFrame.contentWindow) return;
+  if (!e.data || e.data.type !== SWIPE_MSG_TYPE) return;
+  goBook(e.data.dir);
+}
+
+function goBook(dir) {
+  const ni = _bookIdx + (dir === 'next' ? 1 : -1);
+  if (ni < 0 || ni >= _books.length) { bounce(_bookFrame, dir); return; }
+  loadBook(ni);
+}
+
+async function loadBook(idx) {
+  const f = _books[idx];
+  if (!f) return;
+  _bookIdx = idx;
+  const p = parseName(f.name);
+  const ov = document.querySelector('#books-overlay');
+  if (!ov) return;
+  const titleEl = ov.querySelector('.books-title');
+  if (titleEl) titleEl.textContent = `${p.date} ${p.course}`;
+  const load = ov.querySelector('#books-load');
+  if (load) load.style.display = '';
+  const seq = ++_bookLoadSeq;
+  try {
+    const res = await fetch(SCOREBOOK_GAS_URL + '?action=get&id=' + encodeURIComponent(f.id));
+    const html = await res.text();
+    if (seq !== _bookLoadSeq) return; // 連続スワイプで古い読み込みが後から上書きしないように
+    if (_bookFrame) _bookFrame.srcdoc = injectSwipe(html);
+  } catch (e) {
+    if (seq !== _bookLoadSeq) return;
+    if (_bookFrame) _bookFrame.srcdoc = `<p style="font-family:sans-serif;padding:20px">読み込めませんでした（${esc(e.message || e)}）</p>`;
+  } finally {
+    if (seq === _bookLoadSeq && load) load.style.display = 'none';
+  }
+}
+
+function openBook(idx) {
   closeBook();
   const ov = document.createElement('div');
   ov.className = 'books-overlay';
@@ -83,25 +174,23 @@ async function openBook(id, title) {
   ov.innerHTML = `
     <div class="books-bar">
       <button type="button" id="books-close">← 戻る</button>
-      <span class="books-title">${esc(title)}</span>
+      <span class="books-title"></span>
     </div>
     <div class="books-load" id="books-load">読み込み中…</div>
     <iframe class="books-frame" id="books-frame" sandbox="allow-scripts"></iframe>`;
   document.body.appendChild(ov);
   ov.querySelector('#books-close').addEventListener('click', closeBook);
-  const frame = ov.querySelector('#books-frame');
-  const load = ov.querySelector('#books-load');
-  try {
-    const res = await fetch(SCOREBOOK_GAS_URL + '?action=get&id=' + encodeURIComponent(id));
-    frame.srcdoc = await res.text();
-  } catch (e) {
-    frame.srcdoc = `<p style="font-family:sans-serif;padding:20px">読み込めませんでした（${esc(e.message || e)}）</p>`;
-  } finally {
-    if (load) load.style.display = 'none';
-  }
+  _bookFrame = ov.querySelector('#books-frame');
+  window.addEventListener('message', onBookSwipeMessage);
+  // バー部分など iframe 外のタッチはこちら側でも受ける（iframe 内は差し込みスクリプト担当）
+  attachSwipeNav(ov, { next: () => goBook('next'), prev: () => goBook('prev') });
+  loadBook(idx);
 }
 
 function closeBook() {
+  window.removeEventListener('message', onBookSwipeMessage);
+  _bookFrame = null;
+  _bookIdx = -1;
   const ov = document.querySelector('#books-overlay');
   if (ov) ov.remove();
 }

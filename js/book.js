@@ -23,6 +23,22 @@ function diffBg(v, p) {
 const sum = (a, f, t) => a.slice(f, t).reduce((x, y) => x + (y || 0), 0);
 const fmtSigned = n => (n >= 0 ? '+' + n : '' + n);
 
+// FW（ティーショットの方向）の記号体系。ScoreBook 標準形式と同一（v0.7.41）。
+// ○＝キープ（パー3はグリーンオン）、←左／→右／↓手前／↑奥、記録なし・変換不能＝「−」。
+// 英字コード（K/L/R/S/O）は表示には使わない。
+const FW_SYM = {
+  'K': '○', 'L': '←', 'R': '→', 'S': '↓', 'O': '↑',
+  '◯': '○', '左': '←', '右': '→', '短': '↓', '奥': '↑',
+};
+// fwVal = holes_json.fw の値（パー4以上のみ記録される）、par = そのホールのパー、
+// firstRes = 1打目の結果（◯/左/右/短/奥…）。パー3は fw が無いため1打目の結果から出す。
+// パー4以上で fw が無い場合も1打目の結果へフォールバックする（標準形式と同じ規則）。
+export function fwSymbol(fwVal, par, firstRes) {
+  if (par === 3) return FW_SYM[firstRes] || '−';
+  if (fwVal) return FW_SYM[fwVal] || '−';
+  return FW_SYM[firstRes] || '−';
+}
+
 // ヘッダー1行：左タイトルと右メタ情報が重ならないよう、タイトルを縮小し、
 // それでも入らなければ末尾を「…」で短縮して描く（長いコース名対策）。
 function drawHeaderLine(ctx, title, meta, x, rightX, y, titlePx, metaPx, minPx) {
@@ -69,10 +85,12 @@ export function buildBookData(record, tomo) {
   }
 
   const holeLines = [];
+  const fw = [];
   for (let i = 0; i < 18; i++) {
     const shots = (hj.shots && hj.shots[i]) || [];
     const shotsText = shots.map(sh => (sh.club || '') + (sh.res || '')).join(' → ');
     holeLines.push({ shots: shotsText, memo: memos[i + 1] || '' });
+    fw.push(fwSymbol((hj.fw || [])[i], (hj.pars || [])[i], shots.length ? (shots[0].res || '') : ''));
   }
 
   const data = {
@@ -82,6 +100,7 @@ export function buildBookData(record, tomo) {
     companions: partnersRaw.map(p => p.name),
     pars: hj.pars || [], yards: hj.yards || [],
     selfScores: hj.scores || [], selfPutts: hj.putts || [],
+    fw,
     bunker: hj.bunker || [], ob: hj.ob || [], pen: hj.pen || [],
     partners: partnersRaw.map(p => ({ name: p.name, scores: p.scores || [] })),
     nearpin,
@@ -192,6 +211,7 @@ function drawGrid(ctx, x, y, w, d, detail, st) {
   rows.push({ label: '桑木 修', h: st.selfH, kind: 'self', vals: d.selfScores });
   if (detail) {
     rows.push({ label: 'パット', h: st.detailH, kind: 'detail', vals: d.selfPutts, puttColor: true });
+    rows.push({ label: 'FW', h: st.detailH, kind: 'fw' });
     rows.push({ label: 'バンカー', h: st.detailH, kind: 'detail', vals: d.bunker });
     rows.push({ label: 'OB', h: st.detailH, kind: 'detail', vals: d.ob });
     rows.push({ label: 'ペナルティ', h: st.detailH, kind: 'detail', vals: d.pen });
@@ -262,6 +282,14 @@ function drawGrid(ctx, x, y, w, d, detail, st) {
         }
         ctx.font = `${st.fontMain}px ${FONT}`;
         ctx.fillStyle = '#555';
+      } else if (row.kind === 'fw') {
+        // FW行：ホールごとに記号のみ。OUT/IN/計の集計列は標準形式と同じく空欄。
+        if (ci !== 9 && ci !== 19 && ci !== 20) {
+          const hi = ci < 9 ? ci : ci - 1;
+          txt = (d.fw && d.fw[hi]) || '−';
+        }
+        ctx.font = `${st.fontMain}px ${FONT}`;
+        ctx.fillStyle = '#222';
       } else {
         const v = cellOf(row.vals, ci);
         txt = v == null ? '' : '' + v;

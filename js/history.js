@@ -3,6 +3,7 @@
 import { fetchRounds, fetchRound } from './sync.js';
 import { buildBookData, tomoFromCalc } from './book.js';
 import { calcTomodachi } from './game.js';
+import { attachSwipeNav } from './swipe.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -109,6 +110,19 @@ function scoreRow(label, values, pars, isScore) {
   return `<tr><td class="sc-name">${esc(label)}</td>${tds.join('')}<td class="sc-total">${cell(total)}</td></tr>`;
 }
 
+// FW行：全18ホール（パー3含む）を ScoreBook 標準形式の記号で出す（v0.7.41）。
+// 記号への変換は book.js の buildBookData（d.fw）が済ませてある。集計列は標準形式と同じく空欄。
+function fwRow(syms) {
+  const tds = [];
+  for (let half = 0; half < 2; half++) {
+    for (let i = half * 9; i < half * 9 + 9; i++) {
+      tds.push(`<td>${esc((syms && syms[i]) || '−')}</td>`);
+    }
+    tds.push('<td class="sc-sub"></td>');
+  }
+  return `<tr><td class="sc-name">FW</td>${tds.join('')}<td class="sc-total"></td></tr>`;
+}
+
 // OB・ペナ・バンカー用：あったホールだけ数字を出し、0は空白にする（どこで起きたかを見るための表）。
 // その種別が1件も無いラウンドでは行自体を出さない。
 function troubleRow(label, values) {
@@ -141,6 +155,7 @@ async function renderDetail(root, id) {
       scoreRow('Par', d.pars, d.pars, false),
       scoreRow('本人', d.selfScores, d.pars, true),
       scoreRow('パット', d.selfPutts, d.pars, false),
+      fwRow(d.fw),
       troubleRow('OB', d.ob || []),
       troubleRow('ペナ', d.pen || []),
       troubleRow('バンカー', d.bunker || []),
@@ -186,6 +201,16 @@ async function renderDetail(root, id) {
         ${memos ? `<h4>ホールメモ</h4>${memos}` : ''}
       </div>`;
     root.querySelector('#hist-back').addEventListener('click', () => renderList(root, _listCache || []));
+    // 左右スワイプで一覧の並び順どおり前後のラウンドへ移動する（v0.7.41）。
+    // スコア表が横スクロールできる間はそちらが優先される（swipe.js 側で判定）。
+    const idx = (_listCache || []).findIndex(r => r.round_id === id);
+    const card = root.querySelector('.card');
+    if (idx >= 0 && card) {
+      attachSwipeNav(card, {
+        next: idx < _listCache.length - 1 ? () => renderDetail(root, _listCache[idx + 1].round_id) : null,
+        prev: idx > 0 ? () => renderDetail(root, _listCache[idx - 1].round_id) : null,
+      });
+    }
   } catch (e) {
     root.innerHTML = `<div class="card"><button type="button" id="hist-back">← 一覧に戻る</button>` +
       `<p class="warn">取得できませんでした：${esc(e.message || e)}</p></div>`;
