@@ -295,12 +295,16 @@ function clubSectionHtml(filtered) {
     const distRounds = entries.filter(e => (e.dists || []).length).length;
     const distShots = rows.reduce((a, r) => a + (r.distN || 0), 0);
     if (rows.length) {
-      const trs = rows.map(r =>
-        `<tr><td>${esc(r.club)}</td><td>${r.count}</td><td>${r.distN ? r.distN : '—'}</td><td>${r.avgDist != null ? r.avgDist : '—'}</td><td>${r.maxDist != null ? r.maxDist : '—'}</td><td>${esc(r.last || '—')}</td></tr>`).join('');
-      body = `<table class="score-table"><tr><th>クラブ</th><th>本数</th><th>対象数</th><th>平均(yd)</th><th>最大(yd)</th><th>最終使用</th></tr>${trs}</table>` +
+      // 飛距離を計算しない番手（ウェッジ・対象5打未満）は表に出さない（v0.7.44、ユーザー指示）
+      const shown = rows.filter(r => r.avgDist != null);
+      const trs = shown.map(r =>
+        `<tr><td>${esc(r.club)}</td><td>${r.count}</td><td>${r.distN ? r.distN : '—'}</td><td>${r.avgDist}</td><td>${r.maxDist}</td><td>${esc(r.last || '—')}</td></tr>`).join('');
+      body = (shown.length
+        ? `<table class="score-table"><tr><th>クラブ</th><th>本数</th><th>対象数</th><th>平均(yd)</th><th>最大(yd)</th><th>最終使用</th></tr>${trs}</table>`
+        : `<p class="hint">飛距離の集計対象（対象5打以上）があるクラブはまだありません。</p>`) +
         `<p class="hint">集計対象：${filtered.length}ラウンド中、ショット記録のある${roundsWithShots}ラウンド・計${totalShots}打（フィルタ連動）。` +
         (distRounds
-          ? `飛距離（平均・最大）は Garmin で記録した${distRounds}ラウンドのショットから、外れ値（中央値の60%未満・140%超）を除いて集計しています（対象数${distShots}打、同定・推定できたショットのみ）。対象が5打以上あるクラブだけ平均・最大を表示し、ウェッジ（50°・54°・58°）は飛距離集計の対象外です。`
+          ? `飛距離（平均・最大）は Garmin で記録した${distRounds}ラウンドのショットから、外れ値（中央値の60%未満・140%超）を除いて集計しています（対象数${distShots}打、同定・推定できたショットのみ）。対象が5打以上あるクラブだけを表に表示し、ウェッジ（50°・54°・58°）は飛距離集計の対象外です。`
           : `飛距離は Garmin 記録を取り込んだラウンドから順次表示されます（この条件ではまだ対象ラウンドがありません）。`) +
         `パット（PT）とグリーン外パット（PT外）は除いて集計しています。` +
         `MyScore 時代のラウンドはショット記録が部分的なため、本数が少なめに出ます。</p>`;
