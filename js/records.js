@@ -125,12 +125,20 @@ export function clubCountsFromRecord(record) {
   }
   return counts;
 }
+// 飛距離集計のルール（v0.7.43、ユーザー決定）:
+// ・ウェッジ（50°/54°/58°）は短く打つショットが大半で飛距離の意味が薄いため集計対象外。
+// ・それ以外は中央値を基準に外れ値（中央値の60%未満・140%超）を除いてから平均・最大を出す
+//   （ダフリ・刻み・チップと計測異常を落とす）。
+// ・外れ値除去後の対象が5打未満のクラブは平均・最大を出さない（対象数だけ表示）。
+const WEDGE_CLUBS = new Set(['50°', '54°', '58°']);
+const DIST_MIN_N = 5;
 // entries: [{date, counts, dists}] → [{club, count, last, distN, avgDist, maxDist}]
 // （バッグ構成の順 → その他は本数順）。dists は [{club, dist}]（Garmin飛距離、対象分のみ）
+// distN は外れ値除去後の対象数（ウェッジは null＝対象外）。
 export function aggregateClubs(entries) {
   const map = new Map();
   const ensure = club => {
-    if (!map.has(club)) map.set(club, { club, count: 0, last: '', distN: 0, distSum: 0, maxDist: null });
+    if (!map.has(club)) map.set(club, { club, count: 0, last: '', distAll: [] });
     return map.get(club);
   };
   for (const e of entries || []) {
@@ -142,15 +150,26 @@ export function aggregateClubs(entries) {
     for (const d of e.dists || []) {
       if (!d || !Number.isFinite(d.dist)) continue;
       const a = ensure(d.club);
-      a.distN++;
-      a.distSum += d.dist;
-      if (a.maxDist == null || d.dist > a.maxDist) a.maxDist = d.dist;
+      a.distAll.push(d.dist);
       if (e.date && e.date > a.last) a.last = e.date;
     }
   }
   for (const a of map.values()) {
-    a.avgDist = a.distN ? Math.round(a.distSum / a.distN) : null;
-    delete a.distSum;
+    const all = a.distAll;
+    delete a.distAll;
+    a.distN = WEDGE_CLUBS.has(a.club) ? null : 0;
+    a.avgDist = null;
+    a.maxDist = null;
+    if (a.distN === null || !all.length) continue;
+    const sorted = [...all].sort((x, y) => x - y);
+    const mid = sorted.length >> 1;
+    const med = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    const kept = sorted.filter(v => v >= med * 0.6 && v <= med * 1.4);
+    a.distN = kept.length;
+    if (kept.length >= DIST_MIN_N) {
+      a.avgDist = Math.round(kept.reduce((s, v) => s + v, 0) / kept.length);
+      a.maxDist = kept[kept.length - 1];
+    }
   }
   const order = c => { const i = DEFAULT_CLUBS.indexOf(c); return i < 0 ? 100 : i; };
   return [...map.values()].sort((a, b) =>
@@ -274,14 +293,14 @@ function clubSectionHtml(filtered) {
     const roundsWithShots = entries.filter(e => Object.keys(e.counts || {}).length).length;
     const totalShots = rows.reduce((a, r) => a + r.count, 0);
     const distRounds = entries.filter(e => (e.dists || []).length).length;
-    const distShots = rows.reduce((a, r) => a + r.distN, 0);
+    const distShots = rows.reduce((a, r) => a + (r.distN || 0), 0);
     if (rows.length) {
       const trs = rows.map(r =>
-        `<tr><td>${esc(r.club)}</td><td>${r.count}</td><td>${r.avgDist != null ? r.avgDist : '—'}</td><td>${r.maxDist != null ? r.maxDist : '—'}</td><td>${esc(r.last || '—')}</td></tr>`).join('');
-      body = `<table class="score-table"><tr><th>クラブ</th><th>本数</th><th>平均(yd)</th><th>最大(yd)</th><th>最終使用</th></tr>${trs}</table>` +
+        `<tr><td>${esc(r.club)}</td><td>${r.count}</td><td>${r.distN ? r.distN : '—'}</td><td>${r.avgDist != null ? r.avgDist : '—'}</td><td>${r.maxDist != null ? r.maxDist : '—'}</td><td>${esc(r.last || '—')}</td></tr>`).join('');
+      body = `<table class="score-table"><tr><th>クラブ</th><th>本数</th><th>対象数</th><th>平均(yd)</th><th>最大(yd)</th><th>最終使用</th></tr>${trs}</table>` +
         `<p class="hint">集計対象：${filtered.length}ラウンド中、ショット記録のある${roundsWithShots}ラウンド・計${totalShots}打（フィルタ連動）。` +
         (distRounds
-          ? `飛距離（平均・最大）は Garmin で記録した${distRounds}ラウンド・${distShots}打から集計しています（同定・推定できたショットのみ）。`
+          ? `飛距離（平均・最大）は Garmin で記録した${distRounds}ラウンドのショットから、外れ値（中央値の60%未満・140%超）を除いて集計しています（対象数${distShots}打、同定・推定できたショットのみ）。対象が5打以上あるクラブだけ平均・最大を表示し、ウェッジ（50°・54°・58°）は飛距離集計の対象外です。`
           : `飛距離は Garmin 記録を取り込んだラウンドから順次表示されます（この条件ではまだ対象ラウンドがありません）。`) +
         `パット（PT）とグリーン外パット（PT外）は除いて集計しています。` +
         `MyScore 時代のラウンドはショット記録が部分的なため、本数が少なめに出ます。</p>`;
