@@ -562,7 +562,7 @@ export function buildHalfShareData(s, tomoCalc) {
   let tomo = null;
   if (tomoCalc) {
     tomo = {
-      bets: tomoCalc.perHole.slice(0, 9).map(r => r.bet),
+      bets: tomoCalc.perHole.slice(0, 9).map(r => r.par),
       rows: tomoCalc.players.map((name, pi) => {
         const pts = tomoCalc.perHole.slice(0, 9).map(r => (r.complete ? r.pts[pi] : 0));
         return { name, pts, total: pts.reduce((a, b) => a + b, 0) };

@@ -3,7 +3,9 @@
 // - 4人のときだけ計算する（オプションなし）
 // - H1の打順は設定時の打順。H2以降は前ホールまでのスコアが少ない順（タイはさらに前→H1打順）
 // - 組分けは打順の 1位&4位 = A組、2位&3位 = B組
-// - 対象ポイント = Par + 持越。勝敗はベストボール→ワーストボールで判定し、引き分けは次ホールへ持越（H18の引き分けは消滅）
+// - 各ホールの対象ポイント = Par。勝敗はベストボール→ワーストボールで判定する
+// - 引き分けの場合、次のホールの勝負で勝った組が引き分けホールも勝ちになる（キャリーオーバー）。
+//   点数は引き分けホール自体に付ける（次ホールに合算しない）。H18の引き分けは消滅
 // - 勝ち組の2人に +対象pt、負け組の2人に −対象pt
 // - Par3 でニアピン記録があるホールは、ニアピン獲得者 +9pt、他3人 −3pt
 
@@ -59,6 +61,7 @@ export function calcTomodachi(s) {
   };
 
   let carry = 0;
+  const pendingTies = []; // 引き分けで未決のホール番号（勝敗が決まったらそのホール自体に点数を付ける）
   const perHole = [];
   const totals = [0, 0, 0, 0];
   for (let h = 0; h < 18; h++) {
@@ -82,9 +85,27 @@ export function calcTomodachi(s) {
       else if (bestB < bestA) win = 'B';
       else if (worstA < worstB) win = 'A';
       else if (worstB < worstA) win = 'B';
-      if (win === 'A') { winner = 'A'; teamA.forEach(i => { pts[i] += bet; }); teamB.forEach(i => { pts[i] -= bet; }); carry = 0; }
-      else if (win === 'B') { winner = 'B'; teamB.forEach(i => { pts[i] += bet; }); teamA.forEach(i => { pts[i] -= bet; }); carry = 0; }
-      else { winner = 'TIE'; carry = (h === 17) ? 0 : bet; }
+      if (win) {
+        winner = win;
+        const winTeam = win === 'A' ? teamA : teamB;
+        const loseTeam = win === 'A' ? teamB : teamA;
+        winTeam.forEach(i => { pts[i] += par; });
+        loseTeam.forEach(i => { pts[i] -= par; });
+        // 未決の引き分けホールは、このホールの勝ち組が勝ちとして各ホール自体に点数を付ける
+        for (const t of pendingTies) {
+          const tp = perHole[t].par;
+          winTeam.forEach(i => { perHole[t].pts[i] += tp; totals[i] += tp; });
+          loseTeam.forEach(i => { perHole[t].pts[i] -= tp; totals[i] -= tp; });
+          perHole[t].winner = win;
+          perHole[t].carryWin = true;
+        }
+        pendingTies.length = 0;
+        carry = 0;
+      } else {
+        winner = 'TIE';
+        if (h === 17) { carry = 0; }
+        else { carry = bet; pendingTies.push(h); }
+      }
       if (par === 3 && s.game && s.game.nearpin) {
         const wname = s.game.nearpin['H' + (h + 1)];
         if (wname) {
@@ -93,7 +114,7 @@ export function calcTomodachi(s) {
       }
       for (let i = 0; i < 4; i++) totals[i] += pts[i];
     }
-    perHole.push({ hole: h + 1, order, teamA, teamB, bet, carryIn, winner, pts, complete });
+    perHole.push({ hole: h + 1, par, order, teamA, teamB, bet, carryIn, winner, pts, complete });
   }
   return { players: players.map(p => p.name), perHole, totals };
 }
@@ -105,9 +126,12 @@ export function tomodachiHoleText(res, holeIdx) {
   if (!r) return '';
   if (r.complete) {
     if (r.winner === 'TIE') {
-      return holeIdx === 17 ? '結果: 引き分け (持越消滅)' : `結果: 引き分け (次へ+${r.bet}pt持越)`;
+      return holeIdx === 17 ? '結果: 引き分け (持越消滅)' : `結果: 引き分け (次ホールの勝ち組がこのホールも勝ち)`;
     }
-    return `結果: ${r.winner}組勝利！ (+${r.bet}pt)`;
+    if (r.carryWin) return `結果: ${r.winner}組勝利！ (持越で確定 +${r.par}pt)`;
+    return r.carryIn > 0
+      ? `結果: ${r.winner}組勝利！ (+${r.par}pt、持越分と合わせて+${r.bet}pt)`
+      : `結果: ${r.winner}組勝利！ (+${r.par}pt)`;
   }
   return r.carryIn > 0 ? `対象: ${r.bet}pt (持越+${r.carryIn}pt)` : `対象: ${r.bet}pt`;
 }

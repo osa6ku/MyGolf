@@ -90,8 +90,9 @@ export function renderHole(root) {
     const r = tomo.perHole[hi];
     if (!r) return '';
     if (!r.complete) return r.carryIn > 0 ? `対象${r.bet}pt（持越+${r.carryIn}）` : `対象${r.bet}pt`;
-    if (r.winner === 'TIE') return hi === 17 ? '引分' : `引分 持越+${r.bet}pt`;
-    return `${r.winner}組勝ち +${r.bet}pt`;
+    if (r.winner === 'TIE') return hi === 17 ? '引分' : '引分 次で確定';
+    if (r.carryWin) return `${r.winner}組勝ち（持越） +${r.par}pt`;
+    return r.carryIn > 0 ? `${r.winner}組勝ち +${r.par}pt（持越込み+${r.bet}）` : `${r.winner}組勝ち +${r.par}pt`;
   };
 
   const strategy = ((s.strategies && s.strategies[i]) || '').replace(/\s+/g, ' ').trim();
