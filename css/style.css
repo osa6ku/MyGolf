@@ -223,6 +223,8 @@ table.scorecard td.sc-under { color: #137333; font-weight: bold; }
 table.scorecard td.sc-over2 { color: #b3261e; font-weight: bold; }
 table.scorecard tr.sc-par td { color: #57606a; background: #fafafa; }
 .tomo-lines { margin-top: 8px; font-size: 12px; line-height: 1.55; }
+.hist-memo { margin: -4px 0 10px; padding: 7px 10px; background: #f0f7f2; border-left: 3px solid #22663e; font-size: 14px; line-height: 1.6; }
+.hist-memo span { font-weight: 700; color: #22663e; }
 
 /* ---------- 8. ラウンド記録 ---------- */
 .rec-filters { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; } /* v0.7.34: ラウンド記録（内蔵ビュー） */

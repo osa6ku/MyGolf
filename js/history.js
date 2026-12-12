@@ -309,8 +309,14 @@ async function renderDetail(root, id) {
       ? `<h4>トモダチ結果</h4><div style="overflow-x:auto"><table class="scorecard"><tr>${headRow}</tr>${
           d.tomo.rows.map(r => scoreRow(r.name, r.pts, d.pars, false)).join('')}</table></div>`
       : '';
+    // メモはそのまま表示（チップ化しない）。ショット列とメモを2段に分け、「メモ」ラベルを付ける。
     const memos = (d.holeLines || [])
-      .map((l, i) => (l.memo || l.shots) ? `<p>H${i + 1}：${esc(l.shots)}${l.memo ? `（${esc(l.memo)}）` : ''}</p>` : '')
+      .map((l, i) => {
+        if (!l.memo && !l.shots) return '';
+        const shotsLine = `<p>H${i + 1}：${esc(l.shots)}</p>`;
+        const memoLine = l.memo ? `<p class="hist-memo"><span>メモ</span> ${esc(l.memo)}</p>` : '';
+        return shotsLine + memoLine;
+      })
       .filter(Boolean).join('');
     // 一覧内での位置（前後ボタンとスワイプ移動で使う。v0.7.42 でボタンを追加）
     // フィルタ適用時はフィルタ済み一覧の中で移動する（v0.7.50）

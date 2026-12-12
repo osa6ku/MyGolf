@@ -154,7 +154,7 @@ export function renderHole(root) {
   </section>` : ''}
 
   <section class="card compact memo-row">
-    <textarea id="hole-memo" rows="3" placeholder="ホールメモ">${esc(s.holeMemos[i])}</textarea>
+    <textarea id="hole-memo" rows="3" maxlength="100" placeholder="例：右、ショート、ワンパット／次回：左はOB">${esc(s.holeMemos[i])}</textarea>
     <button type="button" id="hole-confirm" class="primary">このホールを確定</button>
   </section>
 

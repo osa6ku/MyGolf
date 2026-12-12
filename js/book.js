@@ -79,9 +79,11 @@ export function buildBookData(record, tomo) {
 
   const memos = {};
   if (record.memo) {
+    // 改行を含むメモへの対応：正規表現は変えず、抽出前に改行を「、」へ正規化する。
+    const memoSrc = String(record.memo).replace(/\r\n?|\n/g, '、');
     const re = /H(\d+):(.*?)(?= \/ H\d+:|$)/g;
     let m;
-    while ((m = re.exec(record.memo))) memos[Number(m[1])] = m[2].trim();
+    while ((m = re.exec(memoSrc))) memos[Number(m[1])] = m[2].trim();
   }
 
   const holeLines = [];
@@ -446,9 +448,20 @@ export function drawBookPage(d) {
       for (let k = 0; k < 9; k++) {
         const i = from + k;
         const shotsLines = wrapText(ctx, d.holeLines[i].shots, colW - 190).slice(0, 2);
-        const memoLines = wrapText(ctx, d.holeLines[i].memo, colW - 190).slice(0, plan.memoCap);
+        // メモ行：先頭に「メモ：」ラベルを付けて折り返し、色ドット用の色を決める。
+        // 切れた場合は最終行の末尾を「…」にして明示する。
+        const memoText = d.holeLines[i].memo || '';
+        const memoFull = memoText ? wrapText(ctx, 'メモ：' + memoText, colW - 190) : [];
+        const memoLines = memoFull.slice(0, plan.memoCap);
+        if (memoFull.length > plan.memoCap && memoLines.length) {
+          const li = memoLines.length - 1;
+          memoLines[li] = memoLines[li].slice(0, -1) + '…';
+        }
+        const memoDot = !memoText ? null
+          : ((d.ob && d.ob[i]) || (d.pen && d.pen[i]) || memoText.includes('OB') || memoText.includes('ペナ')) ? '#c02828'
+          : (d.selfScores[i] && d.pars[i] && d.selfScores[i] <= d.pars[i]) ? '#22663e' : '#999';
         const bh = Math.max(plan.minH, (shotsLines.length + memoLines.length) * plan.lh + 10);
-        blocks.push({ i, shotsLines, memoLines, bh });
+        blocks.push({ i, shotsLines, memoLines, memoDot, bh });
         total += bh;
       }
       chosen = { plan, blocks };
@@ -477,7 +490,13 @@ export function drawBookPage(d) {
       let ty = cy + 14;
       ctx.font = `${plan.font}px ${FONT}`;
       b.shotsLines.forEach(ln => { ctx.fillStyle = '#222'; ctx.fillText(ln, x0 + 178, ty); ty += plan.lh; });
-      b.memoLines.forEach(ln => { ctx.fillStyle = '#555'; ctx.fillText(ln, x0 + 178, ty); ty += plan.lh; });
+      b.memoLines.forEach((ln, li) => {
+        if (li === 0 && b.memoDot) {
+          ctx.fillStyle = b.memoDot;
+          ctx.beginPath(); ctx.arc(x0 + 168, ty, 5, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = '#222'; ctx.fillText(ln, x0 + 178, ty); ty += plan.lh;
+      });
       cy += b.bh;
     }
     return cy;

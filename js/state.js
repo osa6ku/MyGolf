@@ -186,8 +186,10 @@ export function totals(s) {
 export function toRoundRecord(s) {
   materializePartnerPars(s); // 未確定ホールの同伴者スコア（0）をパーで補完してから写像する
   const t = totals(s);
+  // 保存時：メモ内の改行を「、」へ正規化する（スコアブックの抽出正規表現は改行にマッチしないため）。
+  // 保存形式（H1:… / H2:… の1本の文字列）は変えない。
   const memo = s.holeMemos
-    .map((m, i) => m ? `H${i + 1}:${m}` : '')
+    .map((m, i) => m ? `H${i + 1}:${String(m).replace(/\r\n?|\n/g, '、')}` : '')
     .filter(Boolean).join(' / ');
   return {
     round_id: s.round_id,
