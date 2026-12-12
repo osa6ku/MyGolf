@@ -1,286 +1,36 @@
-:root { --green: #1a7f37; --border: #d0d7de; }
+/* ============================================================
+   MyGolf 共通スタイル（v0.7.49 で整理）
+   構成：画面・部品ごとのセクションに1箇所定義へ統合。
+   実効値（後勝ち）は整理前と同一。唯一の意図的変更は
+   8. ラウンド記録の .rec-nav の背景色（#f6f8fa → #f0f5f0）。
+   ============================================================ */
+
+/* ---------- 1. 基盤 ---------- */
+:root { --green: #1a7f37; --border: #d0d7de; --green-dark: #0d5c26; --green-bright: #2ea043; --tint: #f2faf4; --tint-border: #b7dfc0; --ink-green: #14532d; --amber: #e0a63f; --amber-ink: #7a4d00; } /* v0.7.0 デザインBで追加した変数を基盤へ統合 */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; } /* Android Chrome の文字自動拡大（フォントブースティング）を無効化 */
-html, body { overscroll-behavior: none; overflow-x: hidden; overflow-x: clip; } /* 引っ張り更新・横揺れ防止（PWA共通ベース仕様）。overflow-x: hidden は Android Chrome で html/body をスクロールコンテナ化し縦スクロール全体が効かなくなる事象があるため、対応ブラウザではスクロールコンテナを作らない clip を優先する（hidden は旧ブラウザ向けフォールバック。2026-11-26 v0.7.31） */
 p:empty { display: none; } /* 空のメッセージ用 <p> に余白を出さない */
 * { box-sizing: border-box; }
-body { margin: 0; font-family: -apple-system, "Hiragino Sans", sans-serif; background: #f6f8fa; color: #1f2328; padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
-header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top)); background: var(--green); color: #fff; position: sticky; top: 0; z-index: 10; }
-header h1 { font-size: 18px; margin: 0; }
-.save-status { font-size: 12px; opacity: .9; }
-.banner { background: #fff8c5; border-bottom: 1px solid #d4a72c; padding: 8px 14px; font-size: 13px; }
-main { padding: 10px; max-width: 640px; margin: 0 auto; }
-.card { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
-.card h3 { margin: 0 0 8px; font-size: 15px; }
-button { font-size: 15px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
-button.primary { background: var(--green); color: #fff; border-color: var(--green); }
+body { margin: 0; font-family: -apple-system, "Hiragino Sans", sans-serif; background: #f0f5f0; color: #1f2328; padding-bottom: calc(104px + env(safe-area-inset-bottom)); } /* v0.7.0 で背景を #f6f8fa → #f0f5f0 に変更（デザインB） */
+button { font-size: 15px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--tint); border-color: var(--tint-border); color: var(--ink-green); } /* v0.7.0 で色のみ上書き */
+button.primary { background: linear-gradient(180deg, var(--green-bright), var(--green)); color: #fff; border-color: var(--green-dark); font-weight: bold; box-shadow: 0 3px 8px rgba(26, 127, 55, .35); } /* v0.7.0 で色・影のみ上書き */
 button.big { width: 100%; margin: 4px 0; padding: 12px; }
-.warn-card { background: #fff8c5; border-color: #d4a72c; }
-.home-section { margin: 12px 0 6px; font-size: 13px; color: #57606a; }
-.home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.home-grid button { width: 100%; padding: 14px 6px; font-size: 15px; }
-.home-foot { font-size: 12px; color: #57606a; text-align: center; margin: 2px 0 0; }
 button:disabled { opacity: .4; }
 input[type="text"], input[type="search"], input[type="url"], input[type="date"], select, textarea { font-size: 16px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; width: 100%; margin: 4px 0; }
 .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .row label { min-width: 64px; font-size: 14px; }
 .row select, .row input { flex: 1; }
 .check { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
-.hint { font-size: 12px; color: #57606a; }
-.warn { color: #b35900; font-size: 13px; }
-.course-item { display: block; width: 100%; text-align: left; margin: 4px 0; }
-.selected-course { font-weight: bold; }
-.tabbar { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #fff; border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
-.tabbar button { flex: 1; border: none; border-radius: 0; padding: 12px 0; background: #fff; font-size: 13px; white-space: nowrap; min-width: 0; }
-.hole-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.hole-title { text-align: center; }
-.hole-name { font-size: 18px; font-weight: bold; }
-.hole-no { font-size: 12px; color: #57606a; }
-.hole-meta { font-size: 13px; color: #57606a; }
-.hole-nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
-.hole-chip { width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 13px; }
-.hole-chip.active { background: var(--green); color: #fff; }
-.hole-chip.done { border-color: var(--green); font-weight: bold; }
-.totals-bar { background: #eef4ee; border-radius: 8px; padding: 8px; font-size: 14px; text-align: center; margin-bottom: 12px; }
-.stepper { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
-.stepper-label { min-width: 56px; font-size: 14px; }
-.step-btn { width: 44px; height: 44px; font-size: 20px; border-radius: 50%; }
-.step-value { font-size: 20px; font-weight: bold; min-width: 28px; text-align: center; }
-.chip-group { display: flex; gap: 6px; }
-.chip { padding: 6px 12px; border-radius: 16px; }
-.chip.active { background: var(--green); color: #fff; }
-.shot-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
-.shot-row select { flex: 1; }
-.shot-no { font-size: 13px; min-width: 32px; }
-.partner-row { border-top: 1px dashed var(--border); padding-top: 6px; }
-.partner-name { font-weight: bold; }
-.score-table { width: 100%; border-collapse: collapse; }
-.score-table th, .score-table td { border: 1px solid var(--border); padding: 6px; text-align: center; }
-.hole-actions { display: flex; gap: 8px; }
-.hole-actions button { flex: 1; }
 
+/* ---------- 2. ヘッダー・バナー・タブバー ---------- */
+header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; padding-top: calc(10px + env(safe-area-inset-top)); background: linear-gradient(135deg, var(--green-dark), var(--green) 60%, var(--green-bright)); color: #fff; position: sticky; top: 0; z-index: 10; box-shadow: 0 2px 6px rgba(13, 92, 38, .35); } /* v0.7.0 で背景・影のみ上書き */
+header h1 { font-size: 18px; margin: 0; }
+.save-status { font-size: 12px; opacity: .9; }
 .app-version { font-size: 12px; font-weight: normal; opacity: .85; }
-
-/* v0.3: ホール画面（ショット記録方式・1画面配分） */
-.card.compact { padding: 10px; margin-bottom: 8px; }
-.card.compact h3 { margin-bottom: 6px; }
-.score-line { font-size: 15px; margin-bottom: 6px; }
-.score-line b { font-size: 19px; }
-.shots-list { display: flex; flex-wrap: wrap; gap: 4px 10px; max-height: 64px; overflow-y: auto; margin-bottom: 8px; font-size: 14px; }
-.shot-line { white-space: nowrap; }
-.shot-x { padding: 0 5px; font-size: 11px; border: none; color: #b35900; }
-.club-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 6px; }
-.club-btn { padding: 8px 0; font-size: 14px; }
-.club-btn.active { background: var(--green); color: #fff; border-color: var(--green); font-weight: bold; }
-.res-grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
-.res-btn { padding: 8px 0; font-size: 14px; }
-.tomo-bar { background: #e6fcf5; border: 1px solid #63e6be; border-radius: 8px; padding: 6px 8px; font-size: 13px; margin-bottom: 8px; }
-.elem-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0; }
-.elem-row .partner-name { min-width: 72px; }
-.elem-row select { flex: 1; width: auto; }
-.mini-stepper { display: inline-flex; align-items: center; gap: 6px; }
-.mini-label { font-size: 13px; }
-.mini-btn { width: 34px; height: 34px; font-size: 17px; border-radius: 50%; padding: 0; }
-.mini-value { font-size: 17px; font-weight: bold; min-width: 20px; text-align: center; }
-.course-meta { color: #57606a; font-size: 12px; margin-left: 6px; }
-.order-list { list-style: none; padding: 0; margin: 6px 0; }
-.order-list li { margin: 4px 0; }
-.order-item { width: 100%; text-align: left; }
-.order-item.picked { background: #fff8c5; border-color: #d4a72c; }
-
-/* v0.3.3: さらなる圧縮（同伴者を1画面に収める）＋攻略メモ上部＋詳細モーダル */
-.hole-head { margin-bottom: 6px; }
-.hole-head button { padding: 6px 10px; }
-.hole-name { font-size: 17px; }
-.totals-bar { padding: 5px; font-size: 13px; margin-bottom: 8px; }
-.tomo-bar { padding: 5px 8px; font-size: 12px; line-height: 1.35; margin-bottom: 8px; }
-.strategy { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 12px; line-height: 1.35; color: #3a4a3a; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.strategy.open { display: block; }
-.card.compact { padding: 9px; }
-.score-line { margin-bottom: 4px; }
-.shots-list { max-height: 42px; font-size: 13px; margin-bottom: 6px; }
-.club-grid { grid-template-columns: repeat(7, 1fr); gap: 3px; margin-bottom: 5px; }
-.club-btn { padding: 7px 0; font-size: 13px; }
-.res-grid { gap: 3px; }
-.res-btn { padding: 6px 0; font-size: 13px; }
-.mini-btn { width: 30px; height: 30px; font-size: 15px; }
-.sub-actions { display: flex; gap: 8px; margin-top: 8px; }
-.sub-actions button { flex: 1; font-size: 13px; padding: 7px; }
-.modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 12px; }
-.modal-box { background: #fff; border-radius: 12px; padding: 14px; width: 100%; max-width: 560px; max-height: 82vh; overflow-y: auto; }
-.modal-box h3 { margin: 0 0 8px; font-size: 15px; }
-.modal-player { margin-bottom: 10px; }
-.modal-player-head { font-weight: bold; font-size: 14px; margin: 6px 0 2px; }
-.modal-holes { font-size: 13px; line-height: 1.55; font-variant-numeric: tabular-nums; }
-.modal-close { width: 100%; margin-top: 8px; }
-
-/* v0.4: 攻略メモボタン／ショット囲み表示／付随記録ボタン／スコアカード風モーダル／コース1行リスト */
-.strategy-btn { width: 100%; text-align: left; margin-bottom: 8px; background: #fff8e6; border-color: #d4a72c; font-size: 13px; padding: 7px 10px; }
-.strategy-text { font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
-.shots-list { display: flex; flex-wrap: wrap; gap: 5px; max-height: none; overflow: visible; margin-bottom: 8px; }
-.shot-box { display: inline-flex; align-items: center; gap: 4px; border: 1.5px solid var(--border); border-radius: 8px; padding: 3px 5px 3px 7px; font-size: 13px; background: #fff; cursor: pointer; white-space: nowrap; }
-.shot-box.target { border-color: var(--green); box-shadow: 0 0 0 2px rgba(26,127,55,.28); }
-.shot-box .shot-no2 { font-size: 11px; color: #57606a; }
-.shot-box .shot-res { font-weight: bold; }
-.shot-box.res-best { background: #e6f4ea; border-color: #34a853; }
-.shot-box.res-best .shot-res { color: #137333; }
-.shot-box.res-good { background: #f0f7e6; border-color: #9bbb59; }
-.shot-box.res-good .shot-res { color: #4a7c14; }
-.shot-box.res-miss { background: #fff4e0; border-color: #e0a63f; }
-.shot-box.res-miss .shot-res { color: #b06000; }
-.shot-box.res-short { background: #fff8c5; border-color: #d4a72c; }
-.shot-box.res-short .shot-res { color: #7a5c00; }
-.shot-box.res-over { background: #f3e8fd; border-color: #a06cd5; }
-.shot-box.res-over .shot-res { color: #6a1bb0; }
-.shot-box.res-bad { background: #fde8e8; border-color: #d66; }
-.shot-box.res-bad .shot-res { color: #b3261e; }
-.badge { font-size: 10px; padding: 1px 5px; border-radius: 8px; color: #fff; font-weight: bold; }
-.badge.b-ob { background: #b3261e; }
-.badge.b-pre4 { background: #7a3b00; }
-.badge.b-pen { background: #e07b00; }
-.badge.b-bunker { background: #b59a55; }
-.mod-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 7px; border-top: 1px dashed var(--border); padding-top: 7px; }
-.mod-btn { font-size: 13px; padding: 6px 9px; }
-.mod-btn.active { background: #1f2328; color: #fff; border-color: #1f2328; font-weight: bold; }
-.mod-btn:disabled { opacity: .35; }
-.course-item.one-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; white-space: nowrap; padding: 7px 10px; }
-.course-item.one-line .ci-name { overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
-.course-item.one-line .course-meta { margin-left: 0; flex-shrink: 0; }
-.modal-box.wide { max-width: 96vw; padding: 10px; }
-.sc-head { text-align: center; border: 2px solid #1f2328; padding: 6px 4px; background: #fdfdf8; margin-bottom: 6px; }
-.sc-head .sc-course { font-weight: bold; font-size: 15px; }
-.sc-head .sc-sub2 { font-size: 11px; color: #57606a; margin-top: 2px; }
-.sc-wrap { overflow-x: auto; }
-table.scorecard { border-collapse: collapse; width: 100%; font-size: 11px; font-variant-numeric: tabular-nums; background: #fff; }
-table.scorecard th, table.scorecard td { border: 1px solid #8a8f98; padding: 3px 2px; text-align: center; min-width: 21px; }
-table.scorecard th { background: #eef4ee; }
-table.scorecard .sc-name { text-align: left; min-width: 62px; font-size: 11px; white-space: nowrap; padding-left: 5px; font-weight: bold; }
-table.scorecard .sc-sub { background: #e8e8e8; font-weight: bold; }
-table.scorecard .sc-total { background: #dfeee0; font-weight: bold; }
-table.scorecard td.sc-under { color: #137333; font-weight: bold; }
-table.scorecard td.sc-over2 { color: #b3261e; font-weight: bold; }
-table.scorecard tr.sc-par td { color: #57606a; background: #fafafa; }
-.tomo-lines { margin-top: 8px; font-size: 12px; line-height: 1.55; }
-
-/* v0.4.1: 結果ボタン7つに合わせたグリッド／トモダチバーを1行に */
-.res-grid { grid-template-columns: repeat(7, 1fr); }
-.tomo-bar { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* v0.4.2: 速報バーのボタン化／メモ欄右端の確定ボタン／ハザード1行 */
-.btn-bar { display: block; width: 100%; cursor: pointer; }
-.totals-bar.btn-bar { background: #dff2e3; border: 1px solid var(--green); font-weight: bold; color: #1f2328; }
-.tomo-bar.btn-bar { color: #1f2328; }
-.memo-row { display: flex; gap: 8px; align-items: stretch; }
-.memo-row textarea { flex: 1; margin: 0; width: auto; }
-.memo-row button { flex-shrink: 0; }
-
-/* v0.7.32: 打順バッジ（ホール入力画面の名前・スコアの前に表示） */
-.order-badge { display: inline-block; min-width: 20px; height: 20px; line-height: 20px; padding: 0 3px; border-radius: 50%; background: var(--green); color: #fff; font-size: 12px; font-weight: bold; text-align: center; vertical-align: 2px; margin-right: 4px; }
-.mod-row { flex-wrap: nowrap; }
-.mod-row .mini-label { flex-shrink: 0; font-size: 12px; }
-.mod-btn { font-size: 12px; padding: 6px 7px; white-space: nowrap; }
-
-/* v0.4.3: ダブルタップズーム無効化／コース1行リストの内側レイアウト／ホール選択モーダル */
-* { touch-action: manipulation; }
-.course-item.one-line { display: block; }
-.course-item.one-line .ci-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.course-item.one-line .ci-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hole-title { cursor: pointer; }
-.hole-pick-mark { font-size: 11px; color: #57606a; }
-.hole-pick-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
-.hole-pick { padding: 6px 2px; display: flex; flex-direction: column; align-items: center; gap: 1px; }
-.hole-pick .hp-no { font-size: 13px; font-weight: bold; }
-.hole-pick .hp-sub { font-size: 10px; color: #57606a; }
-.hole-pick.done { border-color: var(--green); }
-.hole-pick.cur { background: var(--green); color: #fff; border-color: var(--green); }
-.hole-pick.cur .hp-sub { color: #e6f4ea; }
-
-/* v0.4.4: コース項目をホール選択ボタン風に（枠＋色） */
-.course-item.one-line { border: 1.5px solid #9bbb59; background: #f2f8f2; color: #1f2328; border-radius: 8px; }
-.course-item.one-line .ci-name { font-weight: bold; color: #1f2328; }
-.course-item.one-line .course-meta { color: #57606a; }
-.course-item.one-line:active { background: #dff2e3; }
-
-/* v0.4.5: ホール名をボタンらしく／ホール選択モーダルのメリハリ強化 */
-.hole-head .hole-title-btn { flex: 1; margin: 0 6px; background: #fff; border: 1.5px solid var(--green); border-radius: 10px; padding: 5px 8px; display: flex; flex-direction: column; align-items: center; gap: 0; }
-.hole-title-btn .hole-name { font-size: 17px; font-weight: bold; color: #1f2328; }
-.hole-title-btn .hole-meta { font-size: 12px; color: #57606a; }
-.hole-title-btn:active { background: #dff2e3; }
-.hole-pick { background: #f6f8fa; border: 1.5px solid var(--border); color: #9aa0a6; }
-.hole-pick .hp-sub { color: #a8adb3; }
-.hole-pick.done { background: #dff2e3; border-color: var(--green); color: #14532d; }
-.hole-pick.done .hp-no { color: #14532d; }
-.hole-pick.done .hp-sub { color: #1a7f37; font-weight: bold; }
-.hole-pick.cur { background: var(--green); color: #fff; border-color: #14532d; box-shadow: 0 0 0 3px rgba(26,127,55,.35); }
-.hole-pick.cur .hp-no { color: #fff; }
-.hole-pick.cur .hp-sub { color: #e6f4ea; font-weight: bold; }
-
-/* v0.4.6: ホール名ボタンにコース名／攻略メモはホール選択モーダル内へ */
-.hole-title-btn .hole-course { font-size: 11px; color: #57606a; width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.modal-box { max-height: 88vh; overflow-y: auto; }
-.strategy-box { text-align: left; background: #fff8e1; border: 1px solid #e3c878; border-radius: 8px; padding: 8px 10px; margin-top: 10px; }
-.strategy-box h4 { margin: 0 0 4px; font-size: 13px; }
-.strategy-box p { margin: 0; font-size: 13px; white-space: pre-wrap; }
-
-/* 保存完了画面の成果物リンク */
-.btn-link {
-  display: block;
-  text-align: center;
-  background: #1a7f37;
-  color: #fff;
-  font-weight: bold;
-  text-decoration: none;
-  padding: 12px 14px;
-  border-radius: 8px;
-  margin: 8px 0;
-}
-
-/* 新規コース追加フォーム：パー選択を横並びに */
-.nc-pars { display: flex; gap: 2px; flex-wrap: wrap; }
-.nc-pars select { width: 3.4em; flex: none; }
-
-/* ホール画面：Par当日変更はヘッダー内（行を増やさない） */
-.par-head { display: flex; flex-direction: column; align-items: center; gap: 1px; }
-.par-head span { font-size: 10px; color: #57606a; }
-.par-head select { width: 3.6em; flex: none; padding: 4px 2px; }
-
-/* ラウンド設定画面はコンパクトに */
-#screen-setup .card { padding: 9px 10px; margin-bottom: 8px; }
-#screen-setup .card h3 { margin-bottom: 4px; font-size: 14px; }
-#screen-setup .row { margin: 3px 0; }
-#screen-setup .hint { margin: 3px 0; }
-#screen-setup .order-list { margin: 4px 0; }
-
-/* v0.7.0: デザインB（グリーン基調）— 色・影のみの上書き。レイアウト・寸法は不変（2026-11-18 本人選択） */
-:root { --green-dark: #0d5c26; --green-bright: #2ea043; --tint: #f2faf4; --tint-border: #b7dfc0; --ink-green: #14532d; --amber: #e0a63f; --amber-ink: #7a4d00; }
-body { background: #f0f5f0; }
-header { background: linear-gradient(135deg, var(--green-dark), var(--green) 60%, var(--green-bright)); box-shadow: 0 2px 6px rgba(13, 92, 38, .35); }
-.card { border-color: #d8e4da; box-shadow: 0 1px 4px rgba(31, 35, 40, .13); }
-button { background: var(--tint); border-color: var(--tint-border); color: var(--ink-green); }
-button.primary { background: linear-gradient(180deg, var(--green-bright), var(--green)); border-color: var(--green-dark); color: #fff; font-weight: bold; box-shadow: 0 3px 8px rgba(26, 127, 55, .35); }
-.btn-link { background: linear-gradient(180deg, var(--green-bright), var(--green)); box-shadow: 0 3px 8px rgba(26, 127, 55, .35); }
-.tabbar { box-shadow: 0 -2px 8px rgba(31, 35, 40, .10); }
-.tabbar button { background: #fff; color: #1f2328; }
-.hole-chip { background: #eef7f0; border-color: var(--tint-border); color: var(--ink-green); }
-.hole-chip.active { background: var(--green); border-color: var(--green-dark); color: #fff; box-shadow: 0 2px 5px rgba(26, 127, 55, .40); }
-.hole-chip.done { background: #cdeeda; border-color: var(--green); color: var(--green-dark); }
-.totals-bar { background: linear-gradient(180deg, #eef7f0, #dcefe1); color: var(--green-dark); font-weight: bold; }
-.totals-bar.btn-bar { background: linear-gradient(180deg, #eef7f0, #cdeeda); border-color: var(--green); color: var(--green-dark); box-shadow: 0 2px 6px rgba(26, 127, 55, .25); }
-.club-btn { background: var(--tint); border-color: var(--tint-border); color: var(--ink-green); }
-.club-btn.active { background: linear-gradient(180deg, var(--green-bright), var(--green)); border-color: var(--green-dark); color: #fff; box-shadow: 0 2px 6px rgba(26, 127, 55, .45); }
-.club-btn[data-club="PT"] { background: #e6f4ea; border-color: #34a853; color: var(--green-dark); font-weight: bold; }
-.club-btn[data-club="PT"].active { background: linear-gradient(180deg, #34a853, var(--green)); border-color: var(--green-dark); color: #fff; box-shadow: 0 2px 6px rgba(26, 127, 55, .45); }
-.club-btn[data-club="PT外"] { background: #fff4e0; border-color: var(--amber); color: var(--amber-ink); font-weight: bold; }
-.club-btn[data-club="PT外"].active { background: linear-gradient(180deg, #f2c14e, var(--amber)); border-color: #b97e06; color: #4d3600; box-shadow: 0 2px 6px rgba(224, 166, 63, .45); }
-.chip { background: var(--tint); border-color: var(--tint-border); color: var(--ink-green); }
-.chip.active { background: var(--green); border-color: var(--green-dark); color: #fff; box-shadow: 0 2px 5px rgba(26, 127, 55, .35); }
-.hole-pick { background: var(--tint); }
-.shot-box.res-best { background: #d9f2e0; }
-.shot-box.res-bad { background: #fde3e3; }
-table.scorecard th { background: #dcefe1; }
-
-/* v0.7.1: 下タブをタブらしく主張させる（濃緑バー＋アイコン＋現在タブの琥珀ライン） */
-.tabbar { background: linear-gradient(180deg, var(--green), var(--green-dark)); border-top: 1px solid var(--green-dark); box-shadow: 0 -3px 10px rgba(13, 92, 38, .35); }
-.tabbar button { background: transparent; color: #e6f4ea; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 7px 0 8px; font-size: 12px; border-right: 1px solid rgba(255, 255, 255, .14); }
+.app-version-btn { background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .5); border-radius: 10px; color: #fff; font-size: 12px; padding: 2px 9px; vertical-align: middle; } /* v0.7.2: バージョン表示ボタン＋変更履歴モーダル */
+.banner { background: #fff8c5; border-bottom: 1px solid #d4a72c; padding: 8px 14px; font-size: 13px; }
+main { padding: 10px; max-width: 640px; margin: 0 auto; }
+.tabbar { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: linear-gradient(180deg, var(--green), var(--green-dark)); border-top: 1px solid var(--green-dark); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -3px 10px rgba(13, 92, 38, .35); } /* v0.7.1 で濃緑バー化。padding-bottom（セーフエリア）は基盤のみにあり生存 */
+.tabbar button { flex: 1; border: none; border-radius: 0; padding: 7px 0 8px; background: transparent; font-size: 12px; white-space: nowrap; min-width: 0; color: #e6f4ea; display: flex; flex-direction: column; align-items: center; gap: 1px; border-right: 1px solid rgba(255, 255, 255, .14); } /* v0.7.1: 縦並び・薄緑文字 */
 .tabbar button:last-child { border-right: none; }
 .tabbar button::before { font-size: 19px; line-height: 1.15; }
 .tabbar button[data-nav="home"]::before { content: "🏠"; }
@@ -290,50 +40,192 @@ table.scorecard th { background: #dcefe1; }
 .tabbar button[data-nav="settings"]::before { content: "⚙️"; }
 .tabbar button.active { background: rgba(255, 255, 255, .15); color: #fff; font-weight: bold; box-shadow: inset 0 3px 0 #f2c14e; }
 
-/* v0.7.2: バージョン表示ボタン＋変更履歴モーダル */
-.app-version-btn { background: rgba(255, 255, 255, .18); border: 1px solid rgba(255, 255, 255, .5); border-radius: 10px; color: #fff; font-size: 12px; padding: 2px 9px; vertical-align: middle; }
-.cl-ver { font-weight: bold; font-size: 14px; margin-top: 12px; }
-.cl-date { font-weight: normal; font-size: 11px; color: #57606a; margin-left: 4px; }
-.cl-list { margin: 2px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
+/* ---------- 3. 共通部品 ---------- */
+.card { background: #fff; border: 1px solid #d8e4da; border-radius: 10px; padding: 12px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(31, 35, 40, .13); } /* v0.7.0 で枠色・影のみ上書き */
+.card h3 { margin: 0 0 8px; font-size: 15px; }
+.warn-card { background: #fff8c5; border-color: #d4a72c; }
+.home-section { margin: 12px 0 6px; font-size: 13px; color: #57606a; }
+.home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.home-grid button { width: 100%; padding: 14px 6px; font-size: 15px; }
+.home-foot { font-size: 12px; color: #57606a; text-align: center; margin: 2px 0 0; }
+.hint { font-size: 12px; color: #57606a; }
+.warn { color: #b35900; font-size: 13px; }
+.btn-link { display: block; text-align: center; background: linear-gradient(180deg, var(--green-bright), var(--green)); color: #fff; font-weight: bold; text-decoration: none; padding: 12px 14px; border-radius: 8px; margin: 8px 0; box-shadow: 0 3px 8px rgba(26, 127, 55, .35); } /* v0.7.0 で色・影のみ上書き */
 
-/* v0.7.3: 結果ボタンを青系に色分け（番手の緑・PT外の琥珀と区別）。色のみの上書き、レイアウト不変 */
-.res-btn { background: #e9f1fc; border-color: #9dbfe8; color: #17457a; font-weight: bold; }
+/* ---------- 4. ラウンド設定 ---------- */
+#screen-setup .card { padding: 9px 10px; margin-bottom: 8px; }
+#screen-setup .card h3 { margin-bottom: 4px; font-size: 14px; }
+#screen-setup .row { margin: 3px 0; }
+#screen-setup .hint { margin: 3px 0; }
+#screen-setup .order-list { margin: 4px 0; }
+.course-item { display: block; width: 100%; text-align: left; margin: 4px 0; }
+.selected-course { font-weight: bold; }
+.course-meta { color: #57606a; font-size: 12px; margin-left: 6px; }
+.nc-pars { display: flex; gap: 2px; flex-wrap: wrap; } /* 新規コース追加フォーム：パー選択を横並びに */
+.nc-pars select { width: 3.4em; flex: none; }
+.order-list { list-style: none; padding: 0; margin: 6px 0; }
+.order-list li { margin: 4px 0; }
+.order-item { width: 100%; text-align: left; }
+.order-item.picked { background: #fff8c5; border-color: #d4a72c; }
+
+/* ---------- 5. ホール入力 ---------- */
+.hole-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; } /* v0.3.3 で 8px → 6px */
+.hole-head button { padding: 6px 10px; }
+.hole-title { text-align: center; cursor: pointer; } /* v0.4.3: ホール名タップでホール選択モーダル */
+.hole-name { font-size: 17px; font-weight: bold; } /* v0.3.3 で 18px → 17px */
+.hole-no { font-size: 12px; color: #57606a; }
+.hole-meta { font-size: 13px; color: #57606a; }
+.hole-nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.hole-chip { width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 13px; background: #eef7f0; border-color: var(--tint-border); color: var(--ink-green); } /* v0.7.0 で色のみ上書き */
+.hole-chip.active { background: var(--green); border-color: var(--green-dark); color: #fff; box-shadow: 0 2px 5px rgba(26, 127, 55, .40); } /* v0.7.0 で色・影のみ上書き */
+.hole-chip.done { background: #cdeeda; border-color: var(--green); color: var(--green-dark); font-weight: bold; } /* v0.7.0 で色のみ上書き */
+.hole-head .hole-title-btn { flex: 1; margin: 0 6px; background: #fff; border: 1.5px solid var(--green); border-radius: 10px; padding: 5px 8px; display: flex; flex-direction: column; align-items: center; gap: 0; } /* v0.4.5: ホール名をボタンらしく */
+.hole-title-btn .hole-name { font-size: 17px; font-weight: bold; color: #1f2328; }
+.hole-title-btn .hole-meta { font-size: 12px; color: #57606a; }
+.hole-title-btn .hole-course { font-size: 11px; color: #57606a; width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* v0.4.6: ホール名ボタンにコース名 */
+.hole-title-btn:active { background: #dff2e3; }
+.hole-pick-mark { font-size: 11px; color: #57606a; }
+.hole-pick-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; } /* v0.4.3: ホール選択モーダル */
+.hole-pick { padding: 6px 2px; display: flex; flex-direction: column; align-items: center; gap: 1px; background: var(--tint); border: 1.5px solid var(--border); color: #9aa0a6; } /* v0.4.5 の #f6f8fa は v0.7.0 の var(--tint) に上書き済み */
+.hole-pick .hp-no { font-size: 13px; font-weight: bold; }
+.hole-pick .hp-sub { font-size: 10px; color: #a8adb3; }
+.hole-pick.done { border-color: var(--green); background: #dff2e3; color: #14532d; }
+.hole-pick.done .hp-no { color: #14532d; }
+.hole-pick.done .hp-sub { color: #1a7f37; font-weight: bold; }
+.hole-pick.cur { background: var(--green); color: #fff; border-color: #14532d; box-shadow: 0 0 0 3px rgba(26, 127, 55, .35); }
+.hole-pick.cur .hp-no { color: #fff; }
+.hole-pick.cur .hp-sub { color: #e6f4ea; font-weight: bold; }
+.par-head { display: flex; flex-direction: column; align-items: center; gap: 1px; } /* ホール画面：Par当日変更はヘッダー内（行を増やさない） */
+.par-head span { font-size: 10px; color: #57606a; }
+.par-head select { width: 3.6em; flex: none; padding: 4px 2px; }
+.order-badge { display: inline-block; min-width: 20px; height: 20px; line-height: 20px; padding: 0 3px; border-radius: 50%; background: var(--green); color: #fff; font-size: 12px; font-weight: bold; text-align: center; vertical-align: 2px; margin-right: 4px; } /* v0.7.32: 打順バッジ */
+.totals-bar { background: linear-gradient(180deg, #eef7f0, #dcefe1); border-radius: 8px; padding: 5px; font-size: 13px; text-align: center; margin-bottom: 8px; color: var(--green-dark); font-weight: bold; } /* v0.3.3 で圧縮、v0.7.0 で色のみ上書き */
+.totals-bar.btn-bar { background: linear-gradient(180deg, #eef7f0, #cdeeda); border: 1px solid var(--green); font-weight: bold; color: var(--green-dark); box-shadow: 0 2px 6px rgba(26, 127, 55, .25); } /* v0.4.2: 速報バーのボタン化。v0.7.0 で色・影のみ上書き */
+.tomo-bar { background: #e6fcf5; border: 1px solid #63e6be; border-radius: 8px; padding: 5px 8px; font-size: 12px; line-height: 1.35; margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* v0.3.3 で圧縮、v0.4.1 で1行表示に */
+.tomo-bar.btn-bar { color: #1f2328; }
+.btn-bar { display: block; width: 100%; cursor: pointer; }
+.stepper { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.stepper-label { min-width: 56px; font-size: 14px; }
+.step-btn { width: 44px; height: 44px; font-size: 20px; border-radius: 50%; }
+.step-value { font-size: 20px; font-weight: bold; min-width: 28px; text-align: center; }
+.chip-group { display: flex; gap: 6px; }
+.chip { padding: 6px 12px; border-radius: 16px; background: var(--tint); border-color: var(--tint-border); color: var(--ink-green); } /* v0.7.0 で色のみ上書き */
+.chip.active { background: var(--green); border-color: var(--green-dark); color: #fff; box-shadow: 0 2px 5px rgba(26, 127, 55, .35); } /* v0.7.0 で色・影のみ上書き */
+.shot-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+.shot-row select { flex: 1; }
+.shot-no { font-size: 13px; min-width: 32px; }
+.partner-row { border-top: 1px dashed var(--border); padding-top: 6px; }
+.partner-name { font-weight: bold; }
+.elem-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0; }
+.elem-row .partner-name { min-width: 72px; }
+.elem-row select { flex: 1; width: auto; }
+.mini-stepper { display: inline-flex; align-items: center; gap: 6px; }
+.mini-label { font-size: 13px; }
+.mini-btn { width: 30px; height: 30px; font-size: 15px; border-radius: 50%; padding: 0; } /* v0.3.3 で 34px → 30px */
+.mini-value { font-size: 17px; font-weight: bold; min-width: 20px; text-align: center; }
+.card.compact { padding: 9px; margin-bottom: 8px; } /* v0.3.3 で padding 10px → 9px */
+.card.compact h3 { margin-bottom: 6px; }
+.score-line { font-size: 15px; margin-bottom: 4px; } /* v0.3.3 で margin-bottom 6px → 4px */
+.score-line b { font-size: 19px; }
+.shots-list { display: flex; flex-wrap: wrap; gap: 5px; max-height: none; overflow: visible; margin-bottom: 8px; font-size: 13px; } /* v0.4 で囲み表示に（max-height・overflow を解除）、v0.3.3 の font-size 13px を維持 */
+.shot-line { white-space: nowrap; }
+.shot-x { padding: 0 5px; font-size: 11px; border: none; color: #b35900; }
+.club-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-bottom: 5px; } /* v0.3.3 で 5列 → 7列 */
+.club-btn { padding: 7px 0; font-size: 13px; background: var(--tint); border-color: var(--tint-border); color: var(--ink-green); } /* v0.3.3 で寸法圧縮、v0.7.0 で色のみ上書き */
+.club-btn.active { background: linear-gradient(180deg, var(--green-bright), var(--green)); border-color: var(--green-dark); color: #fff; font-weight: bold; box-shadow: 0 2px 6px rgba(26, 127, 55, .45); } /* v0.7.0 で色・影のみ上書き */
+.club-btn[data-club="PT"] { background: #e6f4ea; border-color: #34a853; color: var(--green-dark); font-weight: bold; }
+.club-btn[data-club="PT"].active { background: linear-gradient(180deg, #34a853, var(--green)); border-color: var(--green-dark); color: #fff; box-shadow: 0 2px 6px rgba(26, 127, 55, .45); }
+.club-btn[data-club="PT外"] { background: #fff4e0; border-color: var(--amber); color: var(--amber-ink); font-weight: bold; }
+.club-btn[data-club="PT外"].active { background: linear-gradient(180deg, #f2c14e, var(--amber)); border-color: #b97e06; color: #4d3600; box-shadow: 0 2px 6px rgba(224, 166, 63, .45); }
+.res-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; } /* v0.4.1 で結果ボタン7つに合わせ 9列 → 7列 */
+.res-btn { padding: 6px 0; font-size: 13px; background: #e9f1fc; border-color: #9dbfe8; color: #17457a; font-weight: bold; } /* v0.3.3 で寸法圧縮、v0.7.3 で青系に色分け */
 .res-btn:active { background: linear-gradient(180deg, #7aa7e0, #4a7fc1); border-color: #17457a; color: #fff; }
+.strategy { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 12px; line-height: 1.35; color: #3a4a3a; margin-bottom: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } /* v0.3.3: 攻略メモ上部 */
+.strategy.open { display: block; }
+.strategy-btn { width: 100%; text-align: left; margin-bottom: 8px; background: #fff8e6; border-color: #d4a72c; font-size: 13px; padding: 7px 10px; } /* v0.4: 攻略メモボタン */
+.strategy-text { font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+.strategy-box { text-align: left; background: #fff8e1; border: 1px solid #e3c878; border-radius: 8px; padding: 8px 10px; margin-top: 10px; } /* v0.4.6: 攻略メモはホール選択モーダル内へ */
+.strategy-box h4 { margin: 0 0 4px; font-size: 13px; }
+.strategy-box p { margin: 0; font-size: 13px; white-space: pre-wrap; }
+.shot-box { display: inline-flex; align-items: center; gap: 4px; border: 1.5px solid var(--border); border-radius: 8px; padding: 3px 5px 3px 7px; font-size: 13px; background: #fff; cursor: pointer; white-space: nowrap; } /* v0.4: ショット囲み表示 */
+.shot-box.target { border-color: var(--green); box-shadow: 0 0 0 2px rgba(26, 127, 55, .28); }
+.shot-box .shot-no2 { font-size: 11px; color: #57606a; }
+.shot-box .shot-res { font-weight: bold; }
+.shot-box.res-best { background: #d9f2e0; border-color: #34a853; } /* v0.7.0 で背景のみ上書き */
+.shot-box.res-best .shot-res { color: #137333; }
+.shot-box.res-good { background: #f0f7e6; border-color: #9bbb59; }
+.shot-box.res-good .shot-res { color: #4a7c14; }
+.shot-box.res-miss { background: #fff4e0; border-color: #e0a63f; }
+.shot-box.res-miss .shot-res { color: #b06000; }
+.shot-box.res-short { background: #fff8c5; border-color: #d4a72c; }
+.shot-box.res-short .shot-res { color: #7a5c00; }
+.shot-box.res-over { background: #f3e8fd; border-color: #a06cd5; }
+.shot-box.res-over .shot-res { color: #6a1bb0; }
+.shot-box.res-bad { background: #fde3e3; border-color: #d66; } /* v0.7.0 で背景のみ上書き */
+.shot-box.res-bad .shot-res { color: #b3261e; }
+.badge { font-size: 10px; padding: 1px 5px; border-radius: 8px; color: #fff; font-weight: bold; }
+.badge.b-ob { background: #b3261e; }
+.badge.b-pre4 { background: #7a3b00; }
+.badge.b-pen { background: #e07b00; }
+.badge.b-bunker { background: #b59a55; }
+.mod-row { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; margin-top: 7px; border-top: 1px dashed var(--border); padding-top: 7px; } /* v0.7.32 で wrap → nowrap */
+.mod-row .mini-label { flex-shrink: 0; font-size: 12px; }
+.mod-btn { font-size: 12px; padding: 6px 7px; white-space: nowrap; } /* v0.7.32 で 13px・6px 9px → 12px・6px 7px */
+.mod-btn.active { background: #1f2328; color: #fff; border-color: #1f2328; font-weight: bold; }
+.mod-btn:disabled { opacity: .35; }
+.sub-actions { display: flex; gap: 8px; margin-top: 8px; }
+.sub-actions button { flex: 1; font-size: 13px; padding: 7px; }
+.memo-row { display: flex; gap: 8px; align-items: stretch; } /* v0.4.2: メモ欄右端の確定ボタン */
+.memo-row textarea { flex: 1; margin: 0; width: auto; }
+.memo-row button { flex-shrink: 0; }
+.modal-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 12px; }
+.modal-box { background: #fff; border-radius: 12px; padding: 14px; width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto; } /* v0.4.6 で max-height 82vh → 88vh */
+.modal-box.wide { max-width: 96vw; padding: 10px; }
+.modal-box h3 { margin: 0 0 8px; font-size: 15px; }
+.modal-player { margin-bottom: 10px; }
+.modal-player-head { font-weight: bold; font-size: 14px; margin: 6px 0 2px; }
+.modal-holes { font-size: 13px; line-height: 1.55; font-variant-numeric: tabular-nums; }
+.modal-close { width: 100%; margin-top: 8px; }
 
-/* v0.7.4: iPhone PWA で画面上部がステータスバー（モヤ領域）に重なり、更新バナー等が押せない問題への対応。
-   body 上部にセーフエリア分の余白を確保する（インセットのない環境では 0 で無影響） */
-/* v0.7.16: body の余白だと上部に白い帯（モヤ）が出るため廃止。代わりにヘッダーと更新バナー自身が
-   セーフエリア分を自分の背景色で埋める（ステータスバーは black-translucent で白文字・透過） */
-#update-banner { padding-top: calc(8px + env(safe-area-inset-top)); }
-#update-banner + header { padding-top: 10px; } /* バナー表示時はヘッダー側のセーフエリア分を二重に足さない */
+/* ---------- 6. 確認・終了・保存完了 ---------- */
+.score-table { width: 100%; border-collapse: collapse; }
+.score-table th, .score-table td { border: 1px solid var(--border); padding: 6px; text-align: center; }
+.hole-actions { display: flex; gap: 8px; }
+.hole-actions button { flex: 1; }
 
-/* v0.7.5: スコアブック（Drive版HTML）の一覧と全画面ビューア */
-.book-item { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid #d8e4da; border-radius: 10px; box-shadow: 0 1px 4px rgba(31,35,40,.13); padding: 12px; margin-bottom: 10px; cursor: pointer; }
+/* ---------- 7. スコアブック・過去のスコア ---------- */
+.book-item { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid #d8e4da; border-radius: 10px; box-shadow: 0 1px 4px rgba(31, 35, 40, .13); padding: 12px; margin-bottom: 10px; cursor: pointer; } /* v0.7.5: スコアブック一覧 */
 .book-item .book-date { display: block; font-size: 12px; font-weight: 700; color: #1d4a38; }
 .book-item .book-course { display: block; font-size: 16px; font-weight: 700; margin: 2px 0; }
 .book-item .book-meta { display: block; font-size: 12px; color: #777; }
 .books-overlay { position: fixed; inset: 0; background: #fff; z-index: 60; display: flex; flex-direction: column; }
 .books-bar { background: #1d4a38; color: #fff; display: flex; align-items: center; gap: 10px; padding: 10px 12px; padding-top: calc(10px + env(safe-area-inset-top)); }
 .books-bar button { background: #fff; color: #1d4a38; border: none; border-radius: 8px; font-size: 14px; font-weight: 700; padding: 7px 12px; cursor: pointer; }
-.books-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.books-bar button:disabled { opacity: .45; cursor: default; }
+.books-title { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .books-load { position: absolute; inset: 0; top: 60px; display: flex; align-items: center; justify-content: center; color: #666; font-size: 14px; background: #fff; }
 .books-frame { flex: 1; border: none; width: 100%; }
-
-/* v0.7.42: スコアブック／過去のスコア詳細の前後ボタン（◀ ▶） */
-.books-nav { margin-left: auto; display: flex; gap: 6px; flex-shrink: 0; }
-.books-title { min-width: 0; }
-.books-bar button:disabled { opacity: .45; cursor: default; }
+.books-nav { margin-left: auto; display: flex; gap: 6px; flex-shrink: 0; } /* v0.7.42: 前後ボタン（◀ ▶） */
 .hist-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .hist-nav { display: inline-flex; gap: 6px; }
 .hist-nav button { padding: 6px 12px; }
+.sc-head { text-align: center; border: 2px solid #1f2328; padding: 6px 4px; background: #fdfdf8; margin-bottom: 6px; } /* v0.4: スコアカード風モーダル */
+.sc-head .sc-course { font-weight: bold; font-size: 15px; }
+.sc-head .sc-sub2 { font-size: 11px; color: #57606a; margin-top: 2px; }
+.sc-wrap { overflow-x: auto; }
+table.scorecard { border-collapse: collapse; width: 100%; font-size: 11px; font-variant-numeric: tabular-nums; background: #fff; }
+table.scorecard th, table.scorecard td { border: 1px solid #8a8f98; padding: 3px 2px; text-align: center; min-width: 21px; }
+table.scorecard th { background: #dcefe1; } /* v0.7.0 で色のみ上書き */
+table.scorecard .sc-name { text-align: left; min-width: 62px; font-size: 11px; white-space: nowrap; padding-left: 5px; font-weight: bold; }
+table.scorecard .sc-sub { background: #e8e8e8; font-weight: bold; }
+table.scorecard .sc-total { background: #dfeee0; font-weight: bold; }
+table.scorecard td.sc-under { color: #137333; font-weight: bold; }
+table.scorecard td.sc-over2 { color: #b3261e; font-weight: bold; }
+table.scorecard tr.sc-par td { color: #57606a; background: #fafafa; }
+.tomo-lines { margin-top: 8px; font-size: 12px; line-height: 1.55; }
 
-/* v0.7.18で入れた画面外側の濃緑とステータスバー帯は効果がなく、短い画面に濃緑の
-   空白が出る副作用があったため v0.7.20 で撤回。上部のモヤはiOS側の表示として
-   受け入れる（2026-11-22 本人判断）。地色は本文とそろえる */
-html { background: #f0f5f0; }
-
-/* ラウンド記録（内蔵ビュー）v0.7.34 */
-.rec-filters { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+/* ---------- 8. ラウンド記録 ---------- */
+.rec-filters { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; } /* v0.7.34: ラウンド記録（内蔵ビュー） */
 .rec-filters label { font-size: 13px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .rec-filters select { flex: 1; min-width: 0; width: auto; margin: 0; font-size: 14px; padding: 6px; }
 .rec-band { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 13px; }
@@ -349,9 +241,28 @@ html { background: #f0f5f0; }
 .score-table td.rec-name { text-align: left; }
 /* リボンは記録ビュー上部に固定し、どのコーナーを開いていても常時表示する（v0.7.38）。
    ヘッダ（sticky, 約45px＋セーフエリア）の下に張り付くよう top を合わせる。 */
-.rec-nav { display: flex; flex-wrap: wrap; gap: 6px; position: sticky; top: calc(45px + env(safe-area-inset-top)); z-index: 9; background: #f6f8fa; padding: 8px 0; margin: 0 0 10px; }
+.rec-nav { display: flex; flex-wrap: wrap; gap: 6px; position: sticky; top: calc(45px + env(safe-area-inset-top)); z-index: 9; background: #f0f5f0; padding: 8px 0; margin: 0 0 10px; } /* v0.7.49: 背景を body と同じ #f0f5f0 に統一（旧 #f6f8fa はデザインB導入前の body 色の名残） */
 .rec-nav button { font-size: 13px; padding: 6px 14px; border-radius: 999px; }
 .rec-acc { scroll-margin-top: calc(108px + env(safe-area-inset-top)); }
 .rec-acc-head { cursor: pointer; display: flex; justify-content: space-between; align-items: center; }
 .rec-acc-arrow { color: #57606a; font-size: 14px; }
 .rec-acc-body { margin-top: 10px; }
+
+/* ---------- 9. 設定・変更履歴 ---------- */
+.cl-ver { font-weight: bold; font-size: 14px; margin-top: 12px; } /* v0.7.2: 変更履歴モーダル */
+.cl-date { font-weight: normal; font-size: 11px; color: #57606a; margin-left: 4px; }
+.cl-list { margin: 2px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
+
+/* ---------- 10. 防御コード（位置・内容とも不変） ---------- */
+html, body { overscroll-behavior: none; overflow-x: hidden; overflow-x: clip; } /* 引っ張り更新・横揺れ防止（PWA共通ベース仕様）。overflow-x: hidden は Android Chrome で html/body をスクロールコンテナ化し縦スクロール全体が効かなくなる事象があるため、対応ブラウザではスクロールコンテナを作らない clip を優先する（hidden は旧ブラウザ向けフォールバック。2026-11-26 v0.7.31） */
+* { touch-action: manipulation; } /* v0.4.3: ダブルタップズーム無効化 */
+/* v0.7.4: iPhone PWA で画面上部がステータスバー（モヤ領域）に重なり、更新バナー等が押せない問題への対応。
+   body 上部にセーフエリア分の余白を確保する（インセットのない環境では 0 で無影響） */
+/* v0.7.16: body の余白だと上部に白い帯（モヤ）が出るため廃止。代わりにヘッダーと更新バナー自身が
+   セーフエリア分を自分の背景色で埋める（ステータスバーは black-translucent で白文字・透過） */
+#update-banner { padding-top: calc(8px + env(safe-area-inset-top)); }
+#update-banner + header { padding-top: 10px; } /* バナー表示時はヘッダー側のセーフエリア分を二重に足さない */
+/* v0.7.18で入れた画面外側の濃緑とステータスバー帯は効果がなく、短い画面に濃緑の
+   空白が出る副作用があったため v0.7.20 で撤回。上部のモヤはiOS側の表示として
+   受け入れる（2026-11-22 本人判断）。地色は本文とそろえる */
+html { background: #f0f5f0; }

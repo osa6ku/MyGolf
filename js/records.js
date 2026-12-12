@@ -5,13 +5,84 @@
 // 取得して集計する（取得結果は IndexedDB にキャッシュし、次回以降は差分だけ取得する）。
 import { fetchRounds, fetchRound, fetchShotDistances } from './sync.js';
 import { getMeta, setMeta } from './db.js';
-import { DEFAULT_CLUBS } from './config.js';
+import { DEFAULT_CLUBS, ROUND_RECORDS_URL } from './config.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+/**
+ * PWAからGoogleスプレッドシートをOS別に最適な方法で開く
+ * @param {string} rawUrl - 元のスプレッドシートURL
+ * @param {Object} [options]
+ * @param {'view'|'preview'|'app'} [options.mode='view'] - 'view': htmlview(推奨), 'preview': preview, 'app': アプリ起動
+ * @param {boolean} [options.keepGid=true] - 特定タブ(gid)を維持するか（グラフシート等でエラーになる場合はfalse）
+ */
+function openGoogleSheet(rawUrl, options = {}) {
+  const { mode = 'view', keepGid = true } = options;
+
+  // 1. URLからスプレッドシートIDとgidを抽出
+  const idMatch = rawUrl.match(/\/d\/([a-zA-Z0-9-_]+)/);
+  if (!idMatch) {
+    // 想定外のURL形式ならそのまま新規タブで開く
+    window.open(rawUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  const sheetId = idMatch[1];
+  const gidMatch = rawUrl.match(/gid=(\d+)/);
+  const gid = keepGid && gidMatch ? gidMatch[1] : null;
+  const gidHash = gid ? `#gid=${gid}` : '';
+
+  // 2. OS判別（iPadOSのデスクトップUAにも対応）
+  const ua = navigator.userAgent;
+  const isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isAndroid = /Android/i.test(ua);
+  const isMobile = isIOS || isAndroid;
+
+  // 3. PC（Mac/Windows）は通常の編集画面を新しいタブで開く
+  if (!isMobile) {
+    const pcUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/edit${gidHash}`;
+    window.open(pcUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
+  // 4. モバイル端末の分岐
+  if (mode === 'app') {
+    // アプリ起動モード
+    const editUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/edit${gidHash}`;
+    if (isIOS) {
+      // iOS: URLスキームでGoogleスプレッドシートアプリを直接起動
+      window.location.href = `googlesheets://${editUrl}`;
+    } else {
+      // Android: 通常のHTTPSリンクを外部で開くとOS側でアプリにルーティングされる
+      window.open(editUrl, '_blank', 'noopener,noreferrer');
+    }
+    return;
+  }
+
+  // 5. モバイル閲覧モード
+  if (isAndroid) {
+    // AndroidのPWAから window.open すると埋め込みブラウザ (Custom Tab) で開き、
+    // Canvasタブが「埋め込みサイトでは利用不可」になるため、intent で Chrome 本体を開く。
+    const editPath = `/spreadsheets/d/${sheetId}/edit${gid ? `?gid=${gid}` : ''}`;
+    const fallback = encodeURIComponent(
+      `https://docs.google.com/spreadsheets/d/${sheetId}/htmlview${gidHash}`);
+    window.location.href =
+      `intent://docs.google.com${editPath}#Intent;scheme=https;` +
+      `package=com.android.chrome;S.browser_fallback_url=${fallback};end`;
+    return;
+  }
+  if (isIOS && mode === 'view') {
+    // htmlview は読み取り専用で、フィルターやタブ移動が使えないため編集画面で開く
+    const editUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/edit${gidHash}`;
+    window.open(editUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  const viewPath = mode === 'preview' ? 'preview' : 'htmlview';
+  const mobileUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/${viewPath}${gidHash}`;
+  window.open(mobileUrl, '_blank', 'noopener,noreferrer');
+}
+
+
 let _cache = null;
-let _openSheet = () => {};
-export function setRecordsSheetHandler(fn) { _openSheet = fn; }
 
 const _filters = { year: '', course: '', partner: '' };
 // アコーディオンの開閉状態（フィルタ変更で再描画しても保つ。v0.7.37）
@@ -472,7 +543,7 @@ function renderView(root, rounds) {
   root.querySelector('#rec-f-course').addEventListener('change', onFilter);
   const pSel = root.querySelector('#rec-f-partner');
   if (pSel) pSel.addEventListener('change', onFilter);
-  root.querySelector('#rec-sheet-btn').addEventListener('click', () => _openSheet());
+  root.querySelector('#rec-sheet-btn').addEventListener('click', () => openGoogleSheet(ROUND_RECORDS_URL));
 
   // アコーディオン開閉とメニューの配線（v0.7.37）
   const setOpen = (id, open) => {

@@ -1,7 +1,7 @@
 // MyGolf Service Worker
 // 新バージョンは自動で有効化しない（ラウンド進行中の差し替え防止）。
 // 有効化は次回起動時か、アプリ内バナーの「更新する」（SKIP_WAITING）から。
-const CACHE = 'mygolf-v83';
+const CACHE = 'mygolf-v84';
 const SHELL = [
   './',
   './index.html',
@@ -23,6 +23,8 @@ const SHELL = [
   './js/ui-setup.js',
   './js/ui-hole.js',
   './js/ui-restore.js',
+  './js/changelog.js',
+  './js/records.js',
 ];
 
 self.addEventListener('install', event => {
