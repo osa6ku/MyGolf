@@ -125,11 +125,16 @@ export function clubCountsFromRecord(record) {
   }
   return counts;
 }
-// 飛距離集計のルール（v0.7.43、ユーザー決定）:
+// 飛距離集計のルール（v0.7.43、ユーザー決定。v0.7.47でペナルティ／OB除外と10yd未満除外を追加）:
 // ・ウェッジ（50°/54°/58°）は短く打つショットが大半で飛距離の意味が薄いため集計対象外。
 // ・それ以外は中央値を基準に外れ値（中央値の60%未満・140%超）を除いてから平均・最大を出す
 //   （ダフリ・刻み・チップと計測異常を落とす）。
 // ・外れ値除去後の対象が5打未満のクラブは平均・最大を出さない（対象数だけ表示）。
+// ・ペナルティ／OBのショットは集計から除外する（v0.7.47）。
+//   ShotDistancesのpen/ob列は投入時にMyGolfの打記録（holes_json.shots）と
+//   突き合わせて付けたもの（スコアブックの集計と同一ロジック）。
+//   旧データ（pen/ob列なし）は除外なしとして扱う。
+// ・10yd未満のショットは誤検出として集計から除外する（v0.7.47。スコアブックと同一）。
 const WEDGE_CLUBS = new Set(['50°', '54°', '58°']);
 const DIST_MIN_N = 5;
 // entries: [{date, counts, dists}] → [{club, count, last, distN, avgDist, maxDist}]
@@ -203,6 +208,8 @@ function distShotsForAggregation(shots) {
     const club = canonClub(clubRaw);
     const dist = Number(s && s.dist_yd);
     if (!club || !Number.isFinite(dist)) continue;
+    if (s && (s.pen || s.ob)) continue; // ペナルティ／OBのショットは除外（v0.7.47）
+    if (dist < 10) continue; // 10yd未満は誤検出として除外（v0.7.47）
     const kind = String((s && s.kind) || 'id');
     if (!(kind === 'id' || kind === 'ref' || (kind === 'unknown' && !clubRaw.includes('/')))) continue;
     if (!byRound.has(s.round_id)) byRound.set(s.round_id, []);
@@ -304,7 +311,7 @@ function clubSectionHtml(filtered) {
         : `<p class="hint">飛距離の集計対象（対象5打以上）があるクラブはまだありません。</p>`) +
         `<p class="hint">集計対象：${filtered.length}ラウンド中、ショット記録のある${roundsWithShots}ラウンド・計${totalShots}打（フィルタ連動）。` +
         (distRounds
-          ? `飛距離（平均・最大）は Garmin で記録した${distRounds}ラウンドのショットから、外れ値（中央値の60%未満・140%超）を除いて集計しています（対象数${distShots}打、同定・推定できたショットのみ）。対象が5打以上あるクラブだけを表に表示し、ウェッジ（50°・54°・58°）は飛距離集計の対象外です。`
+          ? `飛距離（平均・最大）は Garmin で記録した${distRounds}ラウンドのショットから、ペナルティ／OBのショットと10yd未満の誤検出を除き、外れ値（中央値の60%未満・140%超）を除いて集計しています（対象数${distShots}打、同定・推定できたショットのみ）。対象が5打以上あるクラブだけを表に表示し、ウェッジ（50°・54°・58°）は飛距離集計の対象外です。`
           : `飛距離は Garmin 記録を取り込んだラウンドから順次表示されます（この条件ではまだ対象ラウンドがありません）。`) +
         `パット（PT）とグリーン外パット（PT外）は除いて集計しています。` +
         `MyScore 時代のラウンドはショット記録が部分的なため、本数が少なめに出ます。</p>`;
