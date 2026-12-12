@@ -883,16 +883,15 @@ function canvasToBytes(cv, type, quality) {
   });
 }
 
-// 確定保存の成功後に呼ぶ。api = {fetchScoreBook, saveScorebookPdf, saveShareImage}（sync.js）
-// onStatus(text) で進捗を通知。戻り値 {bookUrl, shareUrl, errors[]}
-export async function generateArtifacts(record, tomo, api, onStatus) {
-  const data = buildBookData(record, tomo);
-  const out = { bookUrl: null, shareUrl: null, errors: [], warnings: [] };
+// 共有用画像だけを作成する。api = {saveShareImage}（sync.js）。
+// onStatus(text) で進捗を通知。戻り値 {shareUrl, errors[]}。
+// PDF には一切触れない。generateArtifacts からも呼ぶ。
+export async function createShareImage(record, tomo, api, onStatus) {
+  const out = { shareUrl: null, errors: [] };
   const status = t => { if (onStatus) onStatus(t); };
-
-  // 共有用画像
   try {
     status('共有用画像を作成中…');
+    const data = buildBookData(record, tomo);
     const jpgBytes = await canvasToBytes(drawShareImage(data), 'image/jpeg', 0.92);
     const res = await api.saveShareImage({
       pngBase64: bytesToBase64(jpgBytes),
@@ -903,6 +902,20 @@ export async function generateArtifacts(record, tomo, api, onStatus) {
   } catch (e) {
     out.errors.push('共有用画像: ' + (e.message || e));
   }
+  return out;
+}
+
+// 確定保存の成功後に呼ぶ。api = {fetchScoreBook, saveScorebookPdf, saveShareImage}（sync.js）
+// onStatus(text) で進捗を通知。戻り値 {bookUrl, shareUrl, errors[]}
+export async function generateArtifacts(record, tomo, api, onStatus) {
+  const data = buildBookData(record, tomo);
+  const out = { bookUrl: null, shareUrl: null, errors: [], warnings: [] };
+  const status = t => { if (onStatus) onStatus(t); };
+
+  // 共有用画像
+  const share = await createShareImage(record, tomo, api, status);
+  out.shareUrl = share.shareUrl;
+  out.errors.push(...share.errors);
 
   // スコアブック
   try {

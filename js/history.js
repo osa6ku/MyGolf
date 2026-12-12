@@ -1,7 +1,7 @@
 // 過去のスコア：保存済みラウンドの一覧と、読み取り専用のスコアカード表示。
 // データは GAS の getRounds / getRound から取得する（閲覧専用、現在のラウンドには触らない）。
-import { fetchRounds, fetchRound } from './sync.js';
-import { buildBookData, tomoFromCalc } from './book.js';
+import { fetchRounds, fetchRound, saveShareImage } from './sync.js';
+import { buildBookData, createShareImage, tomoFromCalc } from './book.js';
 import { calcTomodachi } from './game.js';
 import { attachSwipeNav } from './swipe.js';
 
@@ -208,8 +208,30 @@ async function renderDetail(root, id) {
         </div>
         ${tomoHtml}
         ${memos ? `<h4>ホールメモ</h4>${memos}` : ''}
+        <button type="button" id="make-share-btn">共有用画像を作成</button>
+        <p id="make-share-msg"></p>
+        <div id="make-share-links"></div>
       </div>`;
     root.querySelector('#hist-back').addEventListener('click', () => renderList(root, _listCache || []));
+    // 共有用画像だけを作成する（v0.7.48）。PDF には一切触れない。
+    const shareBtn = root.querySelector('#make-share-btn');
+    const shareMsg = root.querySelector('#make-share-msg');
+    const shareLinks = root.querySelector('#make-share-links');
+    if (shareBtn) shareBtn.addEventListener('click', async () => {
+      shareBtn.disabled = true;
+      if (shareMsg) shareMsg.textContent = '';
+      if (shareLinks) shareLinks.innerHTML = '';
+      const out = await createShareImage(rec, d.tomo, { saveShareImage },
+        t => { if (shareMsg) shareMsg.textContent = t; });
+      if (out.errors.length) {
+        if (shareMsg) shareMsg.textContent = `作成できませんでした：${out.errors.join(' / ')}`;
+        shareBtn.disabled = false;
+      } else {
+        if (shareLinks && out.shareUrl) shareLinks.innerHTML =
+          `<p><a class="btn-link" href="${esc(out.shareUrl)}" target="_blank" rel="noopener">🖼 共有用スコアカード画像</a></p>`;
+        if (shareMsg) shareMsg.textContent = '共有用画像を作成しました。';
+      }
+    });
     // 前後ボタン（◀ ▶）でもスワイプと同じ移動をする（v0.7.42）
     const prevBtn = root.querySelector('#hist-prev');
     if (prevBtn && idx > 0) prevBtn.addEventListener('click', () => renderDetail(root, _listCache[idx - 1].round_id));
