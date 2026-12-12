@@ -697,9 +697,9 @@ export function drawHalfShareImage(d) {
 export async function shareHalfImage(data) {
   const cv = drawHalfShareImage(data);
   const blob = await new Promise((resolve, reject) =>
-    cv.toBlob(b => (b ? resolve(b) : reject(new Error('画像変換に失敗しました'))), 'image/png'));
-  const fileName = `ハーフスコア_${data.fileDate}_${data.halfName}.png`;
-  const file = new File([blob], fileName, { type: 'image/png' });
+    cv.toBlob(b => (b ? resolve(b) : reject(new Error('画像変換に失敗しました'))), 'image/jpeg', 0.92));
+  const fileName = `ハーフスコア_${data.fileDate}_${data.halfName}.jpg`;
+  const file = new File([blob], fileName, { type: 'image/jpeg' });
   if (typeof navigator !== 'undefined' && navigator.canShare && navigator.canShare({ files: [file] })) {
     await navigator.share({ files: [file], title: '前半スコア' });
     return 'shared';
@@ -893,10 +893,11 @@ export async function generateArtifacts(record, tomo, api, onStatus) {
   // 共有用画像
   try {
     status('共有用画像を作成中…');
-    const pngBytes = await canvasToBytes(drawShareImage(data), 'image/png');
+    const jpgBytes = await canvasToBytes(drawShareImage(data), 'image/jpeg', 0.92);
     const res = await api.saveShareImage({
-      pngBase64: bytesToBase64(pngBytes),
-      fileName: `共有スコアカード_${data.date}_${data.courseName}.png`,
+      pngBase64: bytesToBase64(jpgBytes),
+      mimeType: 'image/jpeg',
+      fileName: `共有スコアカード_${data.date}_${data.courseName}.jpg`,
     });
     out.shareUrl = res.url || null;
   } catch (e) {
