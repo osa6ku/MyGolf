@@ -196,6 +196,54 @@ export function clubCountsFromRecord(record) {
   }
   return counts;
 }
+// 番手別ミス方向傾向（v0.7.50 Phase 1）：1ラウンド分のレコードからクラブ別・
+// 結果（res）別の本数を数える。除外規則は clubCountsFromRecord と同一。
+// 戻り値 { [club]: { total, miss: { [res]: n } } }（total は ◯ を含む全ショット数）
+export function clubMissFromRecord(record) {
+  let hj = record && record.holes_json;
+  if (typeof hj === 'string') { try { hj = JSON.parse(hj); } catch (e) { hj = null; } }
+  const out = {};
+  for (const hole of (hj && hj.shots) || []) {
+    for (const sh of hole || []) {
+      const c = canonClub(sh && sh.club);
+      if (!c || c === 'PT' || c === 'PT外' || NON_CLUB_MARKERS.has(c)) continue;
+      const res = (sh && sh.res) || '';
+      if (!res) continue;
+      if (!out[c]) out[c] = { total: 0, miss: {} };
+      out[c].total++;
+      if (res !== '◯') out[c].miss[res] = (out[c].miss[res] || 0) + 1;
+    }
+  }
+  return out;
+}
+
+// ミス種別の同数時の並び順（固定）
+const MISS_ORDER = ['左', '右', '短', '奥', 'ダ', 'ト'];
+// entries: [{date, counts, miss}] → [{club, total, missTotal, missRate, top2: [{res, n}]}]
+// 表示対象は total 5打以上・ミス1打以上の番手のみ。ウェッジも含める（飛距離表とは別ルール）。
+export function aggregateClubMiss(entries) {
+  const map = new Map();
+  for (const e of entries || []) {
+    for (const [club, m] of Object.entries(e.miss || {})) {
+      if (!map.has(club)) map.set(club, { club, total: 0, miss: {} });
+      const a = map.get(club);
+      a.total += m.total || 0;
+      for (const [res, n] of Object.entries(m.miss || {})) a.miss[res] = (a.miss[res] || 0) + n;
+    }
+  }
+  const order = c => { const i = DEFAULT_CLUBS.indexOf(c); return i < 0 ? 100 : i; };
+  return [...map.values()]
+    .map(a => {
+      const missTotal = Object.values(a.miss).reduce((s, n) => s + n, 0);
+      const top2 = Object.entries(a.miss)
+        .sort((x, y) => y[1] - x[1] || MISS_ORDER.indexOf(x[0]) - MISS_ORDER.indexOf(y[0]))
+        .slice(0, 2).map(([res, n]) => ({ res, n }));
+      return { club: a.club, total: a.total, missTotal, missRate: a.total ? Math.round(missTotal / a.total * 100) : 0, top2 };
+    })
+    .filter(a => a.total >= 5 && a.missTotal >= 1)
+    .sort((a, b) => order(a.club) - order(b.club) || b.total - a.total || a.club.localeCompare(b.club, 'ja'));
+}
+
 // 飛距離集計のルール（v0.7.43、ユーザー決定。v0.7.47でペナルティ／OB除外と10yd未満除外を追加）:
 // ・ウェッジ（50°/54°/58°）は短く打つショットが大半で飛距離の意味が薄いため集計対象外。
 // ・それ以外は中央値を基準に外れ値（中央値の60%未満・140%超）を除いてから平均・最大を出す
@@ -253,7 +301,8 @@ export function aggregateClubs(entries) {
 }
 
 // ラウンド単位のクラブ本数キャッシュ（メモリ＋IndexedDB。ラウンドは保存後に変わらない前提）
-let _clubPerRound = null; // Map<round_id, {date, counts}>
+// v0.7.50：ミス内訳（miss）を追加したためキーを clubCountsV2 へ切り替えた（旧 V1 は無視される）
+let _clubPerRound = null; // Map<round_id, {date, counts, miss}>
 let _clubLoad = null;     // {status:'loading'|'done', done, total, failed}
 const _clubFailed = new Set();
 
@@ -261,7 +310,7 @@ async function loadClubCache() {
   if (_clubPerRound) return _clubPerRound;
   _clubPerRound = new Map();
   try {
-    const saved = await getMeta('clubCountsV1', null);
+    const saved = await getMeta('clubCountsV2', null);
     if (saved) for (const [id, v] of Object.entries(saved)) _clubPerRound.set(id, v);
   } catch (e) { /* キャッシュが読めなくても取得し直せばよい */ }
   return _clubPerRound;
@@ -335,7 +384,7 @@ async function ensureClubData(root, rounds) {
       const r = targets[idx++];
       try {
         const rec = await fetchRound(r.round_id);
-        cache.set(r.round_id, { date: r.date, counts: clubCountsFromRecord(rec) });
+        cache.set(r.round_id, { date: r.date, counts: clubCountsFromRecord(rec), miss: clubMissFromRecord(rec) });
       } catch (e) {
         _clubLoad.failed++;
         _clubFailed.add(r.round_id); // 今回は諦める（次回表示時に再挑戦）
@@ -347,7 +396,7 @@ async function ensureClubData(root, rounds) {
   await Promise.all(Array.from({ length: 5 }, worker));
   await loadDistances();
   _clubLoad.status = 'done';
-  try { await setMeta('clubCountsV1', Object.fromEntries(cache)); } catch (e) { /* 保存失敗は次回再取得で吸収 */ }
+  try { await setMeta('clubCountsV2', Object.fromEntries(cache)); } catch (e) { /* 保存失敗は次回再取得で吸収 */ }
   if (document.body.contains(root)) renderView(root, _cache);
 }
 
@@ -358,6 +407,17 @@ function clubNeedsLoad(filtered) {
   return filtered.some(r => !_clubPerRound.has(r.round_id) && !_clubFailed.has(r.round_id));
 }
 
+// 番手別ミス傾向の表示セクション（v0.7.50）。飛距離表の下に別セクションとして出す。
+// ミス＝res ≠ ◯（ダ／ト含む）。全ショット対象（ティーショット以外も含む）。
+function missSectionHtml(entries) {
+  const rows = aggregateClubMiss(entries);
+  if (!rows.length) return `<p class="hint">ミス傾向を表示できる番手はまだありません（対象5打以上）。</p>`;
+  return `<h4>番手別ミス傾向（全ショット対象）</h4>` +
+    rows.map(a =>
+      `<div class="rec-miss"><span class="rec-miss-club">${esc(a.club)}</span>　${a.total}打　` +
+      `${a.top2.map(t => `${esc(t.res)}${t.n}`).join('・')}　ミス ${a.missRate}%</div>`).join('');
+}
+
 function clubSectionHtml(filtered) {
   const open = _openSections.has('clubs');
   let body;
@@ -365,7 +425,7 @@ function clubSectionHtml(filtered) {
     const entries = filtered.map(r => {
       const c = _clubPerRound.get(r.round_id);
       if (!c) return null;
-      return { date: c.date, counts: c.counts, dists: (_clubDist && _clubDist.get(r.round_id)) || [] };
+      return { date: c.date, counts: c.counts, miss: c.miss, dists: (_clubDist && _clubDist.get(r.round_id)) || [] };
     }).filter(Boolean);
     const rows = aggregateClubs(entries);
     const roundsWithShots = entries.filter(e => Object.keys(e.counts || {}).length).length;
@@ -385,7 +445,8 @@ function clubSectionHtml(filtered) {
           ? `飛距離（平均・最大）は Garmin で記録した${distRounds}ラウンドのショットから、ペナルティ／OBのショットと10yd未満の誤検出を除き、外れ値（中央値の60%未満・140%超）を除いて集計しています（対象数${distShots}打、同定・推定できたショットのみ）。対象が5打以上あるクラブだけを表に表示し、ウェッジ（50°・54°・58°）は飛距離集計の対象外です。`
           : `飛距離は Garmin 記録を取り込んだラウンドから順次表示されます（この条件ではまだ対象ラウンドがありません）。`) +
         `パット（PT）とグリーン外パット（PT外）は除いて集計しています。` +
-        `MyScore 時代のラウンドはショット記録が部分的なため、本数が少なめに出ます。</p>`;
+        `MyScore 時代のラウンドはショット記録が部分的なため、本数が少なめに出ます。</p>` +
+        missSectionHtml(entries);
     } else {
       body = '<p class="hint">この条件ではショット記録のあるラウンドがありません。</p>';
     }

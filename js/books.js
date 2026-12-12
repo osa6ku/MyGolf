@@ -41,6 +41,21 @@ function dedupeBooks(files) {
   return dated.concat(noDate);
 }
 
+// 日付が一致するスコアブックを一覧から探して開く（過去のスコア詳細の 📖 ボタン用）。
+// 戻り値：開けた場合 true、該当するスコアブックが無い場合 false。取得失敗時は Error を投げる。
+export async function openBookByDate(date) {
+  if (!_books.length) {
+    const res = await fetch(SCOREBOOK_GAS_URL + '?action=list');
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'list failed');
+    _books = dedupeBooks(data.files || []);
+  }
+  const idx = _books.findIndex(f => parseName(f.name).date === date);
+  if (idx < 0) return false;
+  openBook(idx);
+  return true;
+}
+
 export async function renderBooks(root) {
   root.innerHTML = `
     <div class="card">

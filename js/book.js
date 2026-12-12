@@ -883,26 +883,48 @@ function canvasToBytes(cv, type, quality) {
   });
 }
 
-// 共有用画像だけを作成する。api = {saveShareImage}（sync.js）。
-// onStatus(text) で進捗を通知。戻り値 {shareUrl, errors[]}。
-// PDF には一切触れない。generateArtifacts からも呼ぶ。
-export async function createShareImage(record, tomo, api, onStatus) {
+// 共有用 JPEG のバイト列を作る（createShareImage / createShareImageBlob 共通）。
+// 戻り値 {bytes, fileName}。Drive への保存はしない。
+async function renderShareJpg(record, tomo) {
+  const data = buildBookData(record, tomo);
+  const bytes = await canvasToBytes(drawShareImage(data), 'image/jpeg', 0.92);
+  return { bytes, fileName: `共有スコアカード_${data.date}_${data.courseName}.jpg` };
+}
+
+// 共有用画像の Blob を作る（Web Share API 用）。Drive へは保存しない。
+export async function createShareImageBlob(record, tomo) {
+  const { bytes, fileName } = await renderShareJpg(record, tomo);
+  return { blob: new Blob([bytes], { type: 'image/jpeg' }), bytes, fileName };
+}
+
+// 共有用画像のバイト列を Drive へ保存する。戻り値 {shareUrl, errors[]}。
+export async function uploadShareImage(bytes, fileName, api) {
   const out = { shareUrl: null, errors: [] };
-  const status = t => { if (onStatus) onStatus(t); };
   try {
-    status('共有用画像を作成中…');
-    const data = buildBookData(record, tomo);
-    const jpgBytes = await canvasToBytes(drawShareImage(data), 'image/jpeg', 0.92);
     const res = await api.saveShareImage({
-      pngBase64: bytesToBase64(jpgBytes),
+      pngBase64: bytesToBase64(bytes),
       mimeType: 'image/jpeg',
-      fileName: `共有スコアカード_${data.date}_${data.courseName}.jpg`,
+      fileName,
     });
     out.shareUrl = res.url || null;
   } catch (e) {
     out.errors.push('共有用画像: ' + (e.message || e));
   }
   return out;
+}
+
+// 共有用画像だけを作成する。api = {saveShareImage}（sync.js）。
+// onStatus(text) で進捗を通知。戻り値 {shareUrl, errors[]}。
+// PDF には一切触れない。generateArtifacts からも呼ぶ。
+export async function createShareImage(record, tomo, api, onStatus) {
+  const status = t => { if (onStatus) onStatus(t); };
+  try {
+    status('共有用画像を作成中…');
+    const { bytes, fileName } = await renderShareJpg(record, tomo);
+    return await uploadShareImage(bytes, fileName, api);
+  } catch (e) {
+    return { shareUrl: null, errors: ['共有用画像: ' + (e.message || e)] };
+  }
 }
 
 // 確定保存の成功後に呼ぶ。api = {fetchScoreBook, saveScorebookPdf, saveShareImage}（sync.js）

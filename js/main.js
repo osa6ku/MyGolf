@@ -10,9 +10,7 @@ import { calcTomodachi } from './game.js';
 import { renderRestore, setRestoreHandler } from './ui-restore.js';
 import { exportRoundJson } from './export.js';
 import { generateArtifacts, tomoFromCalc, rebuildScoreBook } from './book.js';
-import { renderBooks } from './books.js';
-import { renderHistory } from './history.js';
-import { renderRecords } from './records.js';
+import { renderReview, goReviewTab, setReviewShowHandler, openCumulativePdf } from './review.js';
 import { CHANGELOG } from './changelog.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -24,9 +22,7 @@ function show(screen) {
   const el = $(`#screen-${screen}`);
   if (el) el.style.display = '';
   if (screen === 'home') renderHome();
-  if (screen === 'books') renderBooks($('#books-body'));
-  if (screen === 'history') renderHistory($('#history-body'));
-  if (screen === 'records') renderRecords($('#records-body'));
+  if (screen === 'review') renderReview($('#review-body'));
   if (screen === 'hole') { resetHoleModal(); renderHole($('#screen-hole')); }
   if (screen === 'finish') renderFinish();
   if (screen === 'settings') renderSettings();
@@ -66,6 +62,7 @@ async function renderHome() {
     </div>` : ''}
     <div class="card">
       <button type="button" class="primary big" id="new-btn">新規ラウンド</button>
+      <div id="home-mini-slot"></div>
       <h3 class="home-section">記録・振り返り</h3>
       <div class="home-grid">
         <button type="button" id="books-btn">📖 スコアブック</button>
@@ -101,42 +98,13 @@ async function renderHome() {
     }
   });
   $('#new-btn').addEventListener('click', async () => { await renderSetup($('#screen-setup')); show('setup'); });
-  $('#books-btn').addEventListener('click', () => show('books'));
-  $('#history-btn').addEventListener('click', () => show('history'));
-  $('#records-btn').addEventListener('click', () => show('records'));
+  $('#books-btn').addEventListener('click', () => goReviewTab('books'));
+  $('#history-btn').addEventListener('click', () => goReviewTab('history'));
+  $('#records-btn').addEventListener('click', () => goReviewTab('records'));
   const bookPdfBtn = $('#book-pdf-btn');
-  if (bookPdfBtn) bookPdfBtn.addEventListener('click', async () => {
-    if (bookPdfBtn.disabled) return;
-    const msg = $('#book-pdf-msg');
-    // v0.7.35: 保存のたびにファイルIDが変わる方式になったため、キャッシュURLは使わず毎回取り直す
-    bookPdfBtn.disabled = true;
-    if (msg) msg.textContent = '累積PDFを探しています…';
-    // 非同期取得後の window.open はポップアップブロックされやすいため、先に空タブを開いて遷移させる
-    const win = window.open('', '_blank');
-    let url = '';
-    try {
-      const res = await fetchScoreBook();
-      if (res && res.exists && res.url) {
-        url = res.url;
-        await setMeta('scorebookPdfUrl', url);
-      }
-    } catch (e) { /* 取得できなければキャッシュURLで代替する */ }
-    if (!url && pdfUrl) url = pdfUrl;
-    if (url) {
-      pdfUrl = url;
-      if (msg) msg.textContent = '';
-      if (win) win.location.href = url;
-      else {
-        const linksEl = $('#book-pdf-links');
-        if (linksEl) linksEl.innerHTML = `<p><a class="btn-link" href="${esc(url)}" target="_blank" rel="noopener">📄 累積PDFを開く</a></p>`;
-      }
-      bookPdfBtn.disabled = false;
-    } else {
-      if (win) win.close();
-      if (msg) msg.textContent = '累積PDFがまだありません。';
-      bookPdfBtn.disabled = false;
-    }
-  });
+  if (bookPdfBtn) bookPdfBtn.addEventListener('click', () => openCumulativePdf({
+    msgEl: $('#book-pdf-msg'), linksEl: $('#book-pdf-links'), btnEl: bookPdfBtn,
+  }));
   const rebuildBtn = $('#book-rebuild-btn');
   if (rebuildBtn) rebuildBtn.addEventListener('click', async () => {
     if (rebuildBtn.disabled) return;
@@ -161,6 +129,24 @@ async function renderHome() {
       rebuildBtn.disabled = false;
     }
   });
+  // 直近ラウンドのミニカード（v0.7.50 Phase 1）。fetchRounds は renderHome の
+  // Promise.all には含めない（失敗がホーム全体の描画を止めないようにするため）。
+  // 取得失敗・0件時はいずれも表示しない（ホームの描画を壊さない）。
+  (async () => {
+    const slot = document.querySelector('#home-mini-slot');
+    if (!slot) return;
+    try {
+      const rounds = await fetchRounds();
+      const r = (rounds || [])[0];
+      if (!r) return;
+      slot.innerHTML = `<button type="button" class="home-mini" id="home-mini-btn">` +
+        `<span class="home-mini-date">📅 ${esc(r.date || '')}</span>` +
+        `<span class="home-mini-course">${esc(r.course_name || '')}</span>` +
+        `<span class="home-mini-score">${r.score != null ? r.score : '—'}（パット ${r.putts != null ? r.putts : '—'}） ›</span></button>`;
+      slot.querySelector('#home-mini-btn').addEventListener('click', () =>
+        goReviewTab('history', { roundId: r.round_id }));
+    } catch (e) { /* ミニカード無しでホームを表示する */ }
+  })();
   const flush = $('#flush-btn');
   if (flush) flush.addEventListener('click', async () => {
     if (flush.disabled) return;
@@ -337,9 +323,18 @@ async function renderSettings() {
       <p id="master-msg"></p>
     </div>
     <div class="card">
+      <h3>復元</h3>
+      <p class="hint">進行中のラウンドを端末内・クラウド下書きから復元します。</p>
+      <button type="button" id="restore-open-btn">復元画面を開く</button>
+    </div>
+    <div class="card">
       <h3>ストレージ</h3>
       <p>使用量（目安）：${usage}</p>
     </div>`;
+  $('#restore-open-btn').addEventListener('click', async () => {
+    await renderRestore($('#screen-restore'));
+    show('restore');
+  });
   $('#gas-save').addEventListener('click', async () => { await setGasUrl($('#gas-url').value); alert('保存しました'); });
   $('#master-sync').addEventListener('click', async () => {
     const msg = $('#master-msg');
@@ -363,11 +358,11 @@ function openChangelog() {
   ov.className = 'modal-overlay';
   ov.id = 'changelog-overlay';
   ov.innerHTML = `<div class="modal-box"><h3>変更履歴</h3>` +
+    `<p class="cl-update-top"><button type="button" id="update-check-btn">更新を確認</button></p>` +
+    `<p id="update-check-msg"></p>` +
     CHANGELOG.map(([v, d, notes]) =>
       `<div class="cl-ver">v${esc(v)} <span class="cl-date">${esc(d)}</span></div><ul class="cl-list">` +
       notes.map(n => `<li>${esc(n)}</li>`).join('') + `</ul>`).join('') +
-    `<p><button type="button" id="update-check-btn">更新を確認</button></p>` +
-    `<p id="update-check-msg"></p>` +
     `<button type="button" class="primary modal-close">閉じる</button></div>`;
   ov.addEventListener('click', e => { if (e.target === ov || e.target.closest('.modal-close')) ov.remove(); });
   document.body.appendChild(ov);
@@ -461,6 +456,7 @@ async function init() {
   const cur = await loadCurrent();
   if (cur) setState(cur);
 
+  setReviewShowHandler(() => show('review'));
   setSetupStartHandler(() => show('hole'));
   setHoleNavHandler(screen => show(screen));
   setRestoreHandler(() => show('hole'));
@@ -469,7 +465,6 @@ async function init() {
     btn.addEventListener('click', async () => {
       const target = btn.dataset.nav;
       if (target === 'setup') await renderSetup($('#screen-setup'));
-      if (target === 'restore') await renderRestore($('#screen-restore'));
       show(target);
     });
   });

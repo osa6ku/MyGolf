@@ -36,7 +36,7 @@ main { padding: 10px; max-width: 640px; margin: 0 auto; }
 .tabbar button[data-nav="home"]::before { content: "🏠"; }
 .tabbar button[data-nav="setup"]::before { content: "📋"; }
 .tabbar button[data-nav="hole"]::before { content: "⛳"; }
-.tabbar button[data-nav="restore"]::before { content: "📥"; }
+.tabbar button[data-nav="review"]::before { content: "📊"; }
 .tabbar button[data-nav="settings"]::before { content: "⚙️"; }
 .tabbar button.active { background: rgba(255, 255, 255, .15); color: #fff; font-weight: bold; box-shadow: inset 0 3px 0 #f2c14e; }
 
@@ -252,6 +252,34 @@ table.scorecard tr.sc-par td { color: #57606a; background: #fafafa; }
 .cl-ver { font-weight: bold; font-size: 14px; margin-top: 12px; } /* v0.7.2: 変更履歴モーダル */
 .cl-date { font-weight: normal; font-size: 11px; color: #57606a; margin-left: 4px; }
 .cl-list { margin: 2px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
+
+/* ---------- 11. 振り返り Phase 1（v0.7.50） ---------- */
+/* 振り返り共通サブタブ（sticky）。header（45px＋セーフエリア）の下に張り付く */
+.review-subtab { display: flex; gap: 4px; position: sticky; top: calc(45px + env(safe-area-inset-top)); z-index: 9; background: #f0f5f0; padding: 8px 0; margin: 0 0 10px; }
+.review-subtab button { flex: 1; font-size: 13px; padding: 6px 4px; white-space: nowrap; }
+.review-subtab button.active { background: #fff; font-weight: bold; box-shadow: inset 0 3px 0 #f2c14e; } /* tabbar の琥珀ラインと統一 */
+/* 振り返り内の sticky 段差（header 45＋subtab 44） */
+.in-review .rec-nav { top: calc(89px + env(safe-area-inset-top)); }
+.in-review .rec-acc { scroll-margin-top: calc(152px + env(safe-area-inset-top)); }
+/* 過去のスコア詳細の上部固定バー */
+.hist-sticky { display: flex; align-items: center; gap: 6px; position: sticky; top: calc(89px + env(safe-area-inset-top)); z-index: 9; background: #fff; padding: 8px 0; margin: -4px 0 8px; }
+.hist-sticky button { font-size: 13px; padding: 6px 10px; white-space: nowrap; }
+.hist-sticky .hist-share { flex: 1; } /* 共有ボタンを伸ばして押しやすくする */
+.hist-sticky .hist-nav { margin-left: auto; }
+/* 過去のスコア一覧フィルタ */
+.hist-filters { display: flex; gap: 8px; margin: 8px 0; }
+.hist-filters label { flex: 1; font-size: 13px; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.hist-filters select { flex: 1; min-width: 0; width: auto; margin: 0; font-size: 14px; padding: 6px; }
+/* ホームの直近ラウンドミニカード */
+.home-mini { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid #d8e4da; border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; cursor: pointer; }
+.home-mini .home-mini-date { display: block; font-size: 12px; font-weight: 700; color: #1d4a38; }
+.home-mini .home-mini-course { display: block; font-size: 15px; font-weight: 700; margin: 2px 0; }
+.home-mini .home-mini-score { display: block; font-size: 13px; color: #57606a; }
+/* クラブ別ミス傾向 */
+.rec-miss { font-size: 13px; line-height: 1.6; margin: 8px 0 0; }
+.rec-miss .rec-miss-club { font-weight: bold; }
+/* 変更履歴モーダルの更新ボタン（上部） */
+.cl-update-top { margin: 0 0 8px; }
 
 /* ---------- 10. 防御コード（位置・内容とも不変） ---------- */
 html, body { overscroll-behavior: none; overflow-x: hidden; overflow-x: clip; } /* 引っ張り更新・横揺れ防止（PWA共通ベース仕様）。overflow-x: hidden は Android Chrome で html/body をスクロールコンテナ化し縦スクロール全体が効かなくなる事象があるため、対応ブラウザではスクロールコンテナを作らない clip を優先する（hidden は旧ブラウザ向けフォールバック。2026-11-26 v0.7.31） */
