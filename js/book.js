@@ -183,28 +183,52 @@ function wrapText(ctx, text, maxW) {
   return lines;
 }
 
-// ショット列の1行を、マーカー（ペナ）／（OB）／（プレ4）だけ色を変えて描く（v0.7.53）。
-// 色はスコアブックのホール見出しバッジに合わせる：ペナ＝橙 #e67e22、OB・プレ4＝赤 #c02828。
-// 各区間の幅を measureText で測ってつなげる（色は幅に影響しないため wrapText の結果と一致する）。
+// ショット列専用の折り返し（v0.7.54）。「 → 」区切りでショット単位に詰め、1打が2行に分かれないようにする。
+// 文字単位の wrapText だとマーカーの途中で切断され、色付けが外れることがあるため（0.7.53の脆弱性）。
+// 1打だけで maxW を超える場合（実データでは起きない）は、その打だけ wrapText で文字単位に折り返す。
+function wrapShotsLine(ctx, text, maxW) {
+  if (!text) return [];
+  const sep = ' → ';
+  const sepW = ctx.measureText(sep).width;
+  const lines = [];
+  let cur = '', curW = 0;
+  for (const shot of text.split(sep)) {
+    const w = ctx.measureText(shot).width;
+    if (w > maxW) {
+      if (cur) { lines.push(cur); cur = ''; curW = 0; }
+      const parts = wrapText(ctx, shot, maxW);
+      for (let i = 0; i < parts.length - 1; i++) lines.push(parts[i]);
+      cur = parts[parts.length - 1] || '';
+      curW = ctx.measureText(cur).width;
+      continue;
+    }
+    const addW = cur ? sepW + w : w;
+    if (cur && curW + addW > maxW) { lines.push(cur); cur = shot; curW = w; }
+    else { cur = cur ? cur + sep + shot : shot; curW += addW; }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+// ショット列の1行を描く（v0.7.54）。マーカーを含むショットはその打全体を色付けする（v0.7.53はマーカー部分だけ）。
+// 色はスコアブックのホール見出しバッジに合わせる：ペナ＝橙 #e67e22、OB・プレ4＝赤 #c02828（複数マーカーがある打は赤を優先）。
+// 「 → 」で区切って打単位で描く。wrapShotsLine と同じ区切り方・幅計算なので、描画幅は折り返し時の計算と一致する。
 function fillShotsLine(ctx, text, x, y) {
   ctx.textAlign = 'left';
-  const re = /（ペナ）|（OB）|（プレ4）/g;
-  let last = 0, cx = x, m;
-  while ((m = re.exec(text)) !== null) {
-    if (m.index > last) {
+  const sep = ' → ';
+  const sepW = ctx.measureText(sep).width;
+  let cx = x;
+  text.split(sep).forEach((shot, idx) => {
+    if (idx > 0) {
       ctx.fillStyle = '#222';
-      ctx.fillText(text.slice(last, m.index), cx, y);
-      cx += ctx.measureText(text.slice(last, m.index)).width;
+      ctx.fillText(sep, cx, y);
+      cx += sepW;
     }
-    ctx.fillStyle = m[0] === '（ペナ）' ? '#e67e22' : '#c02828';
-    ctx.fillText(m[0], cx, y);
-    cx += ctx.measureText(m[0]).width;
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) {
-    ctx.fillStyle = '#222';
-    ctx.fillText(text.slice(last), cx, y);
-  }
+    ctx.fillStyle = shot.includes('（OB）') || shot.includes('（プレ4）') ? '#c02828'
+      : shot.includes('（ペナ）') ? '#e67e22' : '#222';
+    ctx.fillText(shot, cx, y);
+    cx += ctx.measureText(shot).width;
+  });
 }
 
 function rr(ctx, x, y, w, h, r) {
@@ -471,7 +495,7 @@ export function drawBookPage(d) {
       let total = 0;
       for (let k = 0; k < 9; k++) {
         const i = from + k;
-        const shotsLines = wrapText(ctx, d.holeLines[i].shots, colW - 190).slice(0, 2);
+        const shotsLines = wrapShotsLine(ctx, d.holeLines[i].shots, colW - 190).slice(0, 2);
         // メモ行：先頭に「メモ：」ラベルを付けて折り返し、色ドット用の色を決める。
         // 切れた場合は最終行の末尾を「…」にして明示する。
         const memoText = d.holeLines[i].memo || '';

@@ -8,13 +8,16 @@ import { attachSwipeNav } from './swipe.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// ショット列のマーカー（ペナ）／（OB）／（プレ4）だけ色付きspanにする（v0.7.53）。
-// esc済みの文字列に置換をかける。マーカー自体にHTML特殊文字はないため安全。
-// 色はスコアブックのホール見出しバッジに合わせる：ペナ＝橙 #e67e22、OB・プレ4＝赤 #c02828。
-const colorShotMarkers = s => s
-  .replaceAll('（ペナ）', '<span class="shot-pen">（ペナ）</span>')
-  .replaceAll('（OB）', '<span class="shot-ob">（OB）</span>')
-  .replaceAll('（プレ4）', '<span class="shot-pre4">（プレ4）</span>');
+// ショット列のマーカーを含むショット全体を色付きspanにする（v0.7.54。v0.7.53はマーカー部分だけだったが、
+// 実機で色が見えにくい／見えないとの指摘を受け、ショット全体に広げた）。
+// esc済みの文字列を「 → 」で分割し、マーカーを含むショットだけをspanで囲む。区切り文字はショット内に現れない。
+// 色はスコアブックのホール見出しバッジに合わせる：ペナ＝橙 #e67e22、OB・プレ4＝赤 #c02828（複数マーカーがある打は赤を優先）。
+const colorShotMarkers = s => s.split(' → ').map(shot => {
+  const cls = shot.includes('（OB）') ? 'shot-ob'
+    : shot.includes('（プレ4）') ? 'shot-pre4'
+    : shot.includes('（ペナ）') ? 'shot-pen' : null;
+  return cls ? `<span class="${cls}">${shot}</span>` : shot;
+}).join(' → ');
 
 let _listCache = null;
 // 一覧フィルタ（モジュール変数で保持し、詳細→戻りで復元する。records.js の _filters と同じ方式）
