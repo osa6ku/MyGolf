@@ -90,7 +90,7 @@ export function buildBookData(record, tomo) {
   const fw = [];
   for (let i = 0; i < 18; i++) {
     const shots = (hj.shots && hj.shots[i]) || [];
-    const shotsText = shots.map(sh => (sh.club || '') + (sh.res || '') + (sh.pen ? '・ペナ' : '') + (sh.ob ? '・OB' : '') + (sh.pre4 ? '・プレ4' : '')).join(' → ');
+    const shotsText = shots.map(sh => (sh.club || '') + (sh.res || '') + (sh.pen ? '（ペナ）' : '') + (sh.ob ? '（OB）' : '') + (sh.pre4 ? '（プレ4）' : '')).join(' → ');
     holeLines.push({ shots: shotsText, memo: memos[i + 1] || '' });
     fw.push(fwSymbol((hj.fw || [])[i], (hj.pars || [])[i], shots.length ? (shots[0].res || '') : ''));
   }
