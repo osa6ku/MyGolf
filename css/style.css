@@ -168,6 +168,8 @@ main { padding: 10px; max-width: 640px; margin: 0 auto; }
 .badge.b-pre4 { background: #7a3b00; }
 .badge.b-pen { background: #e07b00; }
 .badge.b-bunker { background: #b59a55; }
+.shot-pen { color: #e67e22; } /* v0.7.53: 「過去のスコア」詳細のショット列マーカー（スコアブックのペナバッジ色） */
+.shot-ob, .shot-pre4 { color: #c02828; } /* v0.7.53: 同上（OB・プレ4＝赤） */
 .mod-row { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; margin-top: 7px; border-top: 1px dashed var(--border); padding-top: 7px; } /* v0.7.32 で wrap → nowrap */
 .mod-row .mini-label { flex-shrink: 0; font-size: 12px; }
 .mod-btn { font-size: 12px; padding: 6px 7px; white-space: nowrap; } /* v0.7.32 で 13px・6px 9px → 12px・6px 7px */

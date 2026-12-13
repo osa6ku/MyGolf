@@ -8,6 +8,14 @@ import { attachSwipeNav } from './swipe.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+// ショット列のマーカー（ペナ）／（OB）／（プレ4）だけ色付きspanにする（v0.7.53）。
+// esc済みの文字列に置換をかける。マーカー自体にHTML特殊文字はないため安全。
+// 色はスコアブックのホール見出しバッジに合わせる：ペナ＝橙 #e67e22、OB・プレ4＝赤 #c02828。
+const colorShotMarkers = s => s
+  .replaceAll('（ペナ）', '<span class="shot-pen">（ペナ）</span>')
+  .replaceAll('（OB）', '<span class="shot-ob">（OB）</span>')
+  .replaceAll('（プレ4）', '<span class="shot-pre4">（プレ4）</span>');
+
 let _listCache = null;
 // 一覧フィルタ（モジュール変数で保持し、詳細→戻りで復元する。records.js の _filters と同じ方式）
 let _histFilters = { year: '', course: '' };
@@ -313,7 +321,7 @@ async function renderDetail(root, id) {
     const memos = (d.holeLines || [])
       .map((l, i) => {
         if (!l.memo && !l.shots) return '';
-        const shotsLine = `<p>H${i + 1}：${esc(l.shots)}</p>`;
+        const shotsLine = `<p>H${i + 1}：${colorShotMarkers(esc(l.shots))}</p>`;
         const memoLine = l.memo ? `<p class="hist-memo"><span>メモ</span> ${esc(l.memo)}</p>` : '';
         return shotsLine + memoLine;
       })

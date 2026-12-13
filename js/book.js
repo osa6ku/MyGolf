@@ -183,6 +183,30 @@ function wrapText(ctx, text, maxW) {
   return lines;
 }
 
+// ショット列の1行を、マーカー（ペナ）／（OB）／（プレ4）だけ色を変えて描く（v0.7.53）。
+// 色はスコアブックのホール見出しバッジに合わせる：ペナ＝橙 #e67e22、OB・プレ4＝赤 #c02828。
+// 各区間の幅を measureText で測ってつなげる（色は幅に影響しないため wrapText の結果と一致する）。
+function fillShotsLine(ctx, text, x, y) {
+  ctx.textAlign = 'left';
+  const re = /（ペナ）|（OB）|（プレ4）/g;
+  let last = 0, cx = x, m;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) {
+      ctx.fillStyle = '#222';
+      ctx.fillText(text.slice(last, m.index), cx, y);
+      cx += ctx.measureText(text.slice(last, m.index)).width;
+    }
+    ctx.fillStyle = m[0] === '（ペナ）' ? '#e67e22' : '#c02828';
+    ctx.fillText(m[0], cx, y);
+    cx += ctx.measureText(m[0]).width;
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) {
+    ctx.fillStyle = '#222';
+    ctx.fillText(text.slice(last), cx, y);
+  }
+}
+
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -489,7 +513,7 @@ export function drawBookPage(d) {
       // 右テキスト
       let ty = cy + 14;
       ctx.font = `${plan.font}px ${FONT}`;
-      b.shotsLines.forEach(ln => { ctx.fillStyle = '#222'; ctx.fillText(ln, x0 + 178, ty); ty += plan.lh; });
+      b.shotsLines.forEach(ln => { fillShotsLine(ctx, ln, x0 + 178, ty); ty += plan.lh; });
       b.memoLines.forEach((ln, li) => {
         if (li === 0 && b.memoDot) {
           ctx.fillStyle = b.memoDot;
