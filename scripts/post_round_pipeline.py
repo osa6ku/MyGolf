@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """MyGolf ラウンド後ワンストップ実行パイプライン（v0.7.61 Phase 3）
 
-以下の3ステップを1コマンドで順次実行する：
-  Step 1: Garmin 飛距離データの GAS 投入（send_shot_distances.py）
-  Step 2: スコアブック HTML 生成＆Drive 納品（make_scorebook.py）
-  Step 3: 集計スプレッドシート「ゴルフ ラウンド記録」更新（build_sheet.py）
+以下の4ステップを1コマンドで順次実行する：
+  Step 1: ペイロード作成（build_payloads.py --date）
+  Step 2: Garmin 飛距離データの GAS 投入（send_shot_distances.py --date）
+  Step 3: スコアブック HTML 生成＆Drive 納品（make_scorebook.py）
+  Step 4: 集計スプレッドシート「ゴルフ ラウンド記録」更新（build_sheet.py）
 
 特徴：
   - Preflight 事前検証（対象日の必要スクリプト・入力ファイル確認。欠損時は開始前に停止）
   - フェイルファスト（いずれかのステップが非0終了した時点で後続を自動停止）
-  - 冪等性前提の途中再開（--from-step 1..3 / --skip-dist / --skip-book / --skip-sheet）
+  - 冪等性前提の途中再開（--from-step 1..4 / --skip-payloads / --skip-dist / --skip-book / --skip-sheet）
   - --dry-run によるコマンド・パス事前確認
   - ログ出力（logs/post_round_<YYYY-MM-DD>.log）
 """
@@ -30,18 +31,20 @@ DEFAULT_WORKSPACE = Path(os.environ.get("MYGOLF_WORKSPACE", str(Path.home() / "w
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        description="MyGolf ラウンド後処理（飛距離投入 → スコアブック生成 → 集計シート更新）をワンストップ実行します。"
+        description="MyGolf ラウンド後処理（ペイロード作成 → 飛距離投入 → スコアブック生成 → 集計シート更新）をワンストップ実行します。"
     )
     p.add_argument("--date", required=True, help="対象ラウンド日（YYYY-MM-DD）")
     p.add_argument("--workspace", default=str(DEFAULT_WORKSPACE), help="基準ワークスペース（既定: ~/workspace）")
     p.add_argument("--python", default=sys.executable, help="使用する Python 実行ファイル")
+    p.add_argument("--payloads-script", default="", help="build_payloads.py のパス上書き")
     p.add_argument("--dist-script", default="", help="send_shot_distances.py のパス上書き")
     p.add_argument("--book-script", default="", help="make_scorebook.py のパス上書き")
     p.add_argument("--sheet-script", default="", help="build_sheet.py のパス上書き")
-    p.add_argument("--from-step", type=int, choices=[1, 2, 3], default=1, help="開始ステップ（1:飛距離 2:スコアブック 3:集計シート）")
-    p.add_argument("--skip-dist", action="store_true", help="Step 1（飛距離投入）をスキップ")
-    p.add_argument("--skip-book", action="store_true", help="Step 2（スコアブック生成）をスキップ")
-    p.add_argument("--skip-sheet", action="store_true", help="Step 3（集計シート更新）をスキップ")
+    p.add_argument("--from-step", type=int, choices=[1, 2, 3, 4], default=1, help="開始ステップ（1:ペイロード作成 2:飛距離投入 3:スコアブック 4:集計シート）")
+    p.add_argument("--skip-payloads", action="store_true", help="Step 1（ペイロード作成）をスキップ")
+    p.add_argument("--skip-dist", action="store_true", help="Step 2（飛距離投入）をスキップ")
+    p.add_argument("--skip-book", action="store_true", help="Step 3（スコアブック生成）をスキップ")
+    p.add_argument("--skip-sheet", action="store_true", help="Step 4（集計シート更新）をスキップ")
     p.add_argument("--dry-run", action="store_true", help="実行せず検証と予定コマンド表示のみ行う")
     p.add_argument("--log-dir", default="", help="ログ保存先ディレクトリ（既定: <workspace>/mygolf/logs）")
     return p.parse_args(argv)
@@ -50,6 +53,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def resolve_paths(args: argparse.Namespace) -> dict[str, Path]:
     ws = Path(args.workspace).expanduser()
     date_str = args.date
+    payloads_script = Path(args.payloads_script).expanduser() if args.payloads_script else ws / "mygolf" / "shot-distances" / "build_payloads.py"
     dist_script = Path(args.dist_script).expanduser() if args.dist_script else ws / "mygolf" / "shot-distances" / "send_shot_distances.py"
     book_dir = ws / "garmin-review" / date_str
     book_script = Path(args.book_script).expanduser() if args.book_script else book_dir / "make_scorebook.py"
@@ -58,6 +62,7 @@ def resolve_paths(args: argparse.Namespace) -> dict[str, Path]:
     log_dir = Path(args.log_dir).expanduser() if args.log_dir else ws / "mygolf" / "logs"
     return {
         "workspace": ws,
+        "payloads_script": payloads_script,
         "dist_script": dist_script,
         "book_dir": book_dir,
         "book_script": book_script,
@@ -71,26 +76,37 @@ def build_plan(args: argparse.Namespace, paths: dict[str, Path]) -> list[dict]:
     steps = [
         {
             "no": 1,
+            "name": "ペイロード作成 (build_payloads.py)",
+            "enabled": args.from_step <= 1 and not args.skip_payloads,
+            "script": paths["payloads_script"],
+            "cwd": paths["payloads_script"].parent,
+            "cmd": [args.python, str(paths["payloads_script"]), "--date", args.date],
+            "required_files": [paths["payloads_script"],
+                               paths["book_dir"] / "shotmap_holes.json",
+                               paths["book_dir"] / "mygolf_holes.json"],
+        },
+        {
+            "no": 2,
             "name": "飛距離データ投入 (send_shot_distances.py)",
-            "enabled": args.from_step <= 1 and not args.skip_dist,
+            "enabled": args.from_step <= 2 and not args.skip_dist,
             "script": paths["dist_script"],
             "cwd": paths["dist_script"].parent,
             "cmd": [args.python, str(paths["dist_script"]), "--date", args.date],
             "required_files": [paths["dist_script"], paths["gas_url_file"]],
         },
         {
-            "no": 2,
+            "no": 3,
             "name": "スコアブック生成・Drive納品 (make_scorebook.py)",
-            "enabled": args.from_step <= 2 and not args.skip_book,
+            "enabled": args.from_step <= 3 and not args.skip_book,
             "script": paths["book_script"],
             "cwd": paths["book_script"].parent,
             "cmd": [args.python, str(paths["book_script"])],
             "required_files": [paths["book_script"]],
         },
         {
-            "no": 3,
+            "no": 4,
             "name": "集計スプレッドシート更新 (build_sheet.py)",
-            "enabled": args.from_step <= 3 and not args.skip_sheet,
+            "enabled": args.from_step <= 4 and not args.skip_sheet,
             "script": paths["sheet_script"],
             "cwd": paths["sheet_script"].parent,
             "cmd": [args.python, str(paths["sheet_script"])],
