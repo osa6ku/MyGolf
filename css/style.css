@@ -314,6 +314,43 @@ table.scorecard tr.sc-par td { color: #57606a; background: #fafafa; }
 .hole-toast { position: fixed; left: 8px; right: 8px; bottom: calc(58px + env(safe-area-inset-bottom)); z-index: 40; display: flex; align-items: center; gap: 8px; background: var(--green-dark); color: #fff; border-radius: 10px; padding: 10px 12px; font-size: 13px; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); pointer-events: none; }
 .hole-toast button { pointer-events: auto; background: rgba(255, 255, 255, .2); border: 1px solid rgba(255, 255, 255, .6); color: #fff; border-radius: 8px; padding: 4px 10px; font-size: 13px; white-space: nowrap; }
 
+/* ---------- 14. ホール入力 1画面最適化（v0.7.60 案B） ---------- */
+/* ヘッダー・タブバー・他画面には影響させず、#screen-hole 配下のみを1画面収容向けに圧縮する */
+#screen-hole .hole-head { margin-bottom: 4px; }
+#screen-hole .hole-head .hole-title-btn { padding: 3px 6px; }
+#screen-hole .hole-title-btn .hole-name { font-size: 15px; line-height: 1.2; }
+#screen-hole .hole-title-btn .hole-course { font-size: 10px; line-height: 1.2; }
+#screen-hole .hole-title-btn .hole-meta { font-size: 11px; line-height: 1.2; }
+#screen-hole .totals-bar { padding: 3px 5px; font-size: 12px; margin-bottom: 4px; }
+#screen-hole .tomo-bar { padding: 3px 7px; font-size: 11.5px; margin-bottom: 5px; }
+#screen-hole .card.compact { padding: 6px 8px; margin-bottom: 5px; }
+#screen-hole .score-line { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 14px; margin-bottom: 4px; }
+#screen-hole .score-line b { font-size: 17px; }
+#screen-hole .undo-inline { font-size: 12px; padding: 3px 8px; flex-shrink: 0; }
+#screen-hole .shots-list { margin-bottom: 4px; gap: 4px; }
+#screen-hole .shot-box { padding: 2px 4px 2px 6px; font-size: 12px; }
+#screen-hole .club-grid { gap: 3px; margin-bottom: 4px; }
+#screen-hole .club-btn { padding: 5px 0; font-size: 12.5px; }
+#screen-hole .res-btn { padding: 5px 0; font-size: 12.5px; }
+#screen-hole .mod-row { margin-top: 5px; padding-top: 5px; gap: 4px; align-items: stretch; }
+#screen-hole .mod-row .mini-label { display: inline-flex; align-items: center; }
+#screen-hole .mod-btn { flex: 1; font-size: 12px; padding: 5px 4px; text-align: center; }
+#screen-hole .p-line { display: flex; align-items: center; gap: 5px; margin: 3px 0; }
+#screen-hole .p-line:first-child { margin-top: 0; }
+#screen-hole .p-line:last-child { margin-bottom: 0; }
+#screen-hole .p-line .p-name { width: 62px; flex-shrink: 0; font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#screen-hole .p-line .order-badge { min-width: 17px; height: 17px; line-height: 17px; font-size: 10.5px; margin-right: 3px; vertical-align: 1px; }
+#screen-hole .p-line .par-btns { flex: 1; margin: 0; gap: 3px; }
+#screen-hole .p-line .par-btn { padding: 5px 0; font-size: 13px; }
+#screen-hole .p-line .mini-stepper { gap: 3px; flex-shrink: 0; }
+#screen-hole .p-line .mini-btn { width: 26px; height: 26px; font-size: 14px; }
+#screen-hole .p-line .mini-value { font-size: 15px; min-width: 18px; }
+#screen-hole .memo-row { gap: 6px; }
+#screen-hole .memo-row textarea { font-size: 13px; padding: 5px 7px; line-height: 1.35; }
+#screen-hole .memo-btns { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; width: 118px; }
+#screen-hole .memo-btns button { width: 100%; padding: 6px 8px; font-size: 12.5px; }
+#screen-hole .hole-actions button { padding: 6px 10px; font-size: 13px; }
+
 /* ---------- 10. 防御コード（位置・内容とも不変） ---------- */
 html, body { overscroll-behavior: none; overflow-x: hidden; overflow-x: clip; } /* 引っ張り更新・横揺れ防止（PWA共通ベース仕様）。overflow-x: hidden は Android Chrome で html/body をスクロールコンテナ化し縦スクロール全体が効かなくなる事象があるため、対応ブラウザではスクロールコンテナを作らない clip を優先する（hidden は旧ブラウザ向けフォールバック。2026-11-26 v0.7.31） */
 * { touch-action: manipulation; } /* v0.4.3: ダブルタップズーム無効化 */

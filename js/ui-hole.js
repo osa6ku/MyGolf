@@ -260,13 +260,13 @@ export function renderHole(root) {
   ${tomoHole ? `<button type="button" id="open-tomo" class="tomo-bar btn-bar">A ${n2(names[tomoHole.teamA[0]])}・${n2(names[tomoHole.teamA[1]])} / B ${n2(names[tomoHole.teamB[0]])}・${n2(names[tomoHole.teamB[1]])} ｜ ${esc(tomoShort(tomo, i))} ｜ 本人 ${tomo.totals[0] > 0 ? '+' : ''}${tomo.totals[0]}pt</button>` : ''}
 
   <section class="card compact">
-    <div class="score-line">${orderBadge(0)}スコア <b>${s.scores[i] || 0}</b> ・ パット <b>${shots.length ? puttCount : (s.putts[i] || 0)}</b>${extras > 0 ? ` <span class="hint">（罰打 +${extras}）</span>` : ''}
-      <span class="hint">番手をタップ→結果をタップで1打記録</span></div>
+    <div class="score-line">
+      <span>${orderBadge(0)}スコア <b>${s.scores[i] || 0}</b> ・ パット <b>${shots.length ? puttCount : (s.putts[i] || 0)}</b>${extras > 0 ? ` <span class="hint">（罰打 +${extras}）</span>` : ''}</span>
+      <button type="button" id="undo-shot" class="undo-inline" ${shots.length ? '' : 'disabled'}>↩ 1打戻す</button>
+    </div>
     <div class="shots-list">${shots.map(shotBox).join('') || '<span class="hint">まだショットがありません</span>'}</div>
-    <div class="undo-row"><button type="button" id="undo-shot" ${shots.length ? '' : 'disabled'}>↩ 1打戻す</button><span class="hint">直前の1打を取り消します</span></div>
     <div class="club-grid">${DEFAULT_CLUBS.map(c =>
       `<button type="button" class="club-btn ${pendingClub === c ? 'active' : ''} ${suggested.includes(c) ? 'suggest' : ''}" data-club="${c}">${c}</button>`).join('')}</div>
-    ${suggested.length ? '<p class="hint">琥珀枠は残距離からの候補です</p>' : ''}
     <div class="res-grid">${SHOT_RESULTS.map(r =>
       `<button type="button" class="res-btn" data-res="${r}">${r}</button>`).join('')}</div>
     <div id="shot-msg" class="warn" style="display:none">まず番手を選んでください</div>
@@ -291,27 +291,29 @@ export function renderHole(root) {
 
   ${s.partners.length ? `<section class="card compact">
     ${s.partners.map((p, pi) => `
-    <div class="elem-row">
-      <span class="partner-name">${orderBadge(pi + 1)}${esc(p.name)}</span>
-      ${miniStepper('スコア', p.scores[i] || s.pars[i], 'p-score', `data-partner="${pi}"`)}
-    </div>
-    <div class="par-btns">${[-1, 0, 1, 2, 3].map(d => {
-      const score = Math.min(20, Math.max(1, s.pars[i] + d));
-      const active = (p.scores[i] || 0) > 0 && p.scores[i] === score;
-      return `<button type="button" class="par-btn ${active ? 'active' : ''}" data-par-delta="${d}" data-partner="${pi}">${score}</button>`;
-    }).join('')}</div>`).join('')}
+    <div class="p-line">
+      <span class="p-name">${orderBadge(pi + 1)}${esc(p.name)}</span>
+      <div class="par-btns">${[-1, 0, 1, 2, 3].map(d => {
+        const score = Math.min(20, Math.max(1, s.pars[i] + d));
+        const active = (p.scores[i] || 0) > 0 && p.scores[i] === score;
+        return `<button type="button" class="par-btn ${active ? 'active' : ''}" data-par-delta="${d}" data-partner="${pi}">${score}</button>`;
+      }).join('')}</div>
+      <span class="mini-stepper"><button type="button" class="mini-btn" data-kind="p-score" data-partner="${pi}" data-step="-1">−</button><span class="mini-value">${p.scores[i] || s.pars[i]}</span><button type="button" class="mini-btn" data-kind="p-score" data-partner="${pi}" data-step="1">＋</button></span>
+    </div>`).join('')}
   </section>` : ''}
 
   <section class="card compact memo-row">
-    <textarea id="hole-memo" rows="3" maxlength="100" placeholder="例：右、ショート、ワンパット／次回：左はOB">${esc(s.holeMemos[i])}</textarea>
-    <button type="button" id="hole-confirm" class="primary">このホールを確定</button>
+    <textarea id="hole-memo" rows="2" maxlength="100" placeholder="例：右、ショート、ワンパット／次回：左はOB">${esc(s.holeMemos[i])}</textarea>
+    <div class="memo-btns">
+      <button type="button" id="hole-confirm" class="primary">ホール確定</button>
+      <button type="button" id="go-finish">確認・終了へ</button>
+    </div>
   </section>
 
-  <div class="hole-actions">
-    <button type="button" id="go-finish">確認・終了へ</button>
-    ${frontComplete ? '<button type="button" id="half-share-btn">📤 前半をシェア</button>' : ''}
+  ${frontComplete ? `<div class="hole-actions">
+    <button type="button" id="half-share-btn">📤 前半をシェア</button>
   </div>
-  ${frontComplete ? '<p id="half-share-msg" class="hint"></p>' : ''}
+  <p id="half-share-msg" class="hint"></p>` : ''}
   ${modalOpen === 'score' ? buildScoreModal(s) : ''}
   ${modalOpen === 'tomo' && tomo ? buildTomoModal(s, tomo) : ''}
   ${modalOpen === 'holes' ? buildHolePickerModal(s) : ''}
