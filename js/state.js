@@ -152,6 +152,25 @@ export function holePlayed(s, i) {
   return (s.scores[i] || 0) > 0;
 }
 
+// ホールの完了状態（v0.7.58 ホール毎ガード用）。'none' = 未入力、'open' = 入力途中
+// （ホールアウトしていない）、'holed' = ホールアウト済み。判定はショット記録だけを
+// 見る（メモ・同伴者スコア・罰打フラグは使わない）。確定時ガード・移動時通知・
+// 終了画面ガード（F2）が共用する。
+const CHIP_IN_CLUBS = new Set(['W', '50°', '54°', '58°', 'ChipR']);
+export function holeOutState(s, i) {
+  const shots = (s.shots && s.shots[i]) || [];
+  if (!shots.length) return 'none';
+  const last = shots[shots.length - 1];
+  // (a) 最終打がパットで ◯ → カップイン（PT外のみで終わった場合も同じ）
+  if ((last.club === 'PT' || last.club === 'PT外') && last.res === '◯') return 'holed';
+  // (b) チップイン：ウェッジ類の ◯ で、パットが1打もない
+  if (CHIP_IN_CLUBS.has(last.club) && last.res === '◯' &&
+      !shots.some(sh => sh.club === 'PT' || sh.club === 'PT外')) return 'holed';
+  // (c) ホールインワン：1打のみ・Par3・◯
+  if (shots.length === 1 && (s.pars[i] || 4) === 3 && last.res === '◯') return 'holed';
+  return 'open';
+}
+
 // 同伴者スコアの未入力（0）は「デフォルト＝パー」。ホール確定を押さずに終了画面へ進んでも
 // 0のまま保存されないよう、本人がプレーしたホールについては保存前にパーで実体化する。
 export function materializePartnerPars(s) {
