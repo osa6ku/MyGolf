@@ -2,7 +2,7 @@
 // v0.3: トモダチの使用オプションは廃止。2人以上なら開始時に自動でゲームを作る（トモダチ計算は4人のみ、ニアピン記録は2人以上）。打順はトモダチと無関係に常時設定する。
 import { searchCourses, getMembers, getPlayedCourses, addCustomCourse } from './master.js';
 import { newRoundState, setState, getState, clearCurrent, saveNow, overwritePrevGeneration, summarize } from './state.js';
-import { fetchDraft, saveDraft } from './sync.js';
+import { fetchDraft, saveDraft, fetchRounds } from './sync.js';
 import { newGame, shuffleOrder } from './game.js';
 import { WEATHERS, WINDS } from './config.js';
 
@@ -43,6 +43,7 @@ export async function renderSetup(root) {
     <h3>同伴者（最大3名）</h3>
     <div id="partner-slots"></div>
     <p class="hint">4人そろうと、トモダチ計算を自動で行います（設定は不要です）。ニアピンは2人以上で記録できます。</p>
+    <div id="partner-chips"></div>
   </section>
   <section class="card">
     <h3>打順</h3>
@@ -84,6 +85,7 @@ export async function renderSetup(root) {
   slotsRoot.querySelectorAll('.partner-new').forEach(inp => {
     inp.addEventListener('input', () => refreshOrder(root));
   });
+  wirePartnerChips(slotsRoot, root, members);
 
   // --- 打順（常時表示） ---
   root.querySelector('#order-list').dataset.order = JSON.stringify(playerNames(root));
@@ -268,6 +270,68 @@ export function collectPartners(root) {
   return names;
 }
 
+// --- 同伴者提案チップ（v0.7.57 Phase 2）：直近ラウンドのメンバーをチップで出し、
+// タップで先頭の空きスロットへ入れる。取得は非同期で、失敗時はチップ欄を表示しない。
+async function wirePartnerChips(slotsRoot, root, members) {
+  const box = root.querySelector('#partner-chips');
+  if (!box) return;
+  let names = [];
+  let label = '';
+  try {
+    const rounds = await fetchRounds();
+    const latest = (rounds || [])[0];
+    const memberNames = new Set(members.map(m => m.name));
+    names = ((latest && latest.partners) || [])
+      .map(p => p.name)
+      .filter(n => n && memberNames.has(n) && n !== '桑木修');
+    names = [...new Set(names)].slice(0, 3);
+    const d = String((latest && latest.date) || '');
+    const md = d.length >= 10 ? d.slice(5).replace('-', '/') : d;
+    label = `前回のメンバー（${md} ${latest ? latest.course_name || '' : ''}）：`;
+  } catch (_) { /* 取得失敗時はチップなし */ }
+  if (!box.isConnected) return;
+  if (!names.length) return;
+  const render = () => {
+    const selected = new Set();
+    slotsRoot.querySelectorAll('.partner-select').forEach(sel => {
+      if (sel.value && sel.value !== '+新規') selected.add(sel.value);
+      if (sel.value === '+新規') {
+        const inp = slotsRoot.querySelector(`.partner-new[data-slot="${sel.dataset.slot}"]`);
+        if (inp && inp.value.trim()) selected.add(inp.value.trim());
+      }
+    });
+    // 空きスロットなし（3名埋まっている。+新規も埋まっているものとして扱う）なら全チップを無効化する
+    const filled = [...slotsRoot.querySelectorAll('.partner-select')]
+      .every(sel => sel.value !== '');
+    box.innerHTML = `<div class="partner-chips"><span class="chips-label">${esc(label)}</span>${names.map(n => {
+      const dis = selected.has(n) || filled;
+      return `<button type="button" class="chip partner-chip" data-chip="${esc(n)}" ${dis ? 'disabled' : ''}>${esc(n)}</button>`;
+    }).join('')}</div>`;
+    box.querySelectorAll('.partner-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (btn.disabled) return;
+        const name = btn.dataset.chip;
+        const target = [...slotsRoot.querySelectorAll('.partner-select')]
+          .find(sel => sel.value === '');
+        if (!target) return;
+        target.value = name;
+        const input = slotsRoot.querySelector(`.partner-new[data-slot="${target.dataset.slot}"]`);
+        if (input) input.style.display = 'none';
+        refreshOrder(root);
+        render();
+      });
+    });
+  };
+  render();
+  // 手動でスロットを変えたらチップの disabled 状態も追随させる
+  slotsRoot.querySelectorAll('.partner-select').forEach(sel => {
+    sel.addEventListener('change', render);
+  });
+  slotsRoot.querySelectorAll('.partner-new').forEach(inp => {
+    inp.addEventListener('input', render);
+  });
+}
+
 function playerNames(root) {
   return ['桑木修', ...collectPartners(root)];
 }
@@ -398,6 +462,7 @@ async function renderCurrentSetup(root, s) {
     <h3>同伴者（最大3名）</h3>
     <div id="partner-slots"></div>
     <p class="hint">名前が同じ同伴者は、入力済みスコアを引き継ぎます。4人そろうとトモダチ計算を自動で行います。ニアピンは2人以上で記録できます。</p>
+    <div id="partner-chips"></div>
   </section>
   <section class="card">
     <h3>打順</h3>
@@ -449,6 +514,7 @@ async function renderCurrentSetup(root, s) {
   slotsRoot.querySelectorAll('.partner-new').forEach(inp => {
     inp.addEventListener('input', () => refreshOrder(root));
   });
+  wirePartnerChips(slotsRoot, root, members);
 
   // --- 打順（現在の打順を初期値にする） ---
   const names = ['桑木修', ...s.partners.map(p => p.name)];

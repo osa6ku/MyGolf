@@ -207,9 +207,18 @@ function renderFinish() {
   materializePartnerPars(s);
   scheduleSave();
   const t = totals(s);
+  // 未入力ホールガード（v0.7.57 Phase 2）：本人スコアが0のホールがある間は確定保存へ進めない
+  const missing = [];
+  for (let h = 0; h < 18; h++) if (!(s.scores[h] > 0)) missing.push(h + 1);
   root.innerHTML = `
     <div class="card">
       <h3>${esc(s.course_name)}（${esc(s.date)}）</h3>
+      ${missing.length ? `<div class="warn-card">
+        <h3>⚠️ 未入力のホールがあります</h3>
+        <p>未入力のホールが ${missing.length}ホールあります。入力してから確定保存してください。</p>
+        <div class="missing-holes">${missing.map(h => `<button type="button" data-missing-hole="${h}">${h}H</button>`).join('')}</div>
+        <p><button type="button" id="save-anyway-btn">未入力のまま保存する</button></p>
+      </div>` : ''}
       <table class="score-table">
         <tr><th></th><th>OUT</th><th>IN</th><th>合計</th><th>パット</th></tr>
         <tr><td>本人</td><td>${t.out_score}</td><td>${t.in_score}</td><td>${t.score}</td><td>${t.putts}</td></tr>
@@ -221,7 +230,7 @@ function renderFinish() {
       </table>
       <p>OB ${t.ob} / ペナ ${t.pen} / バンカー ${t.bunker} / FWキープ率 ${t.fw_rate}%</p>
       ${(() => { const tomo = calcTomodachi(s); return tomo ? `<p>🤝 トモダチ：${tomo.players.map((n, ix) => `${esc(n)} ${tomo.totals[ix] > 0 ? '+' : ''}${tomo.totals[ix]}pt`).join(' ／ ')}</p>` : ''; })()}
-      <button type="button" class="primary" id="save-round-btn">確定保存する</button>
+      <button type="button" class="primary" id="save-round-btn" ${missing.length ? 'disabled' : ''}>確定保存する</button>
       <button type="button" id="export-btn">JSON書き出し</button>
       <button type="button" id="back-hole-btn">ホール入力に戻る</button>
       <button type="button" id="make-book-btn">スコアブックを作成</button>
@@ -230,6 +239,22 @@ function renderFinish() {
       <div id="make-book-links"></div>
       <p id="finish-msg"></p>
     </div>`;
+  // 未入力ホールへのジャンプ（タップでそのホールへ移動する）
+  root.querySelectorAll('[data-missing-hole]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      s.currentHole = Number(btn.dataset.missingHole);
+      await saveNow().catch(() => {});
+      show('hole');
+    });
+  });
+  // 迂回導線：confirm 付きで未入力のまま保存する（雨天中断などのため）
+  const saveBtn = $('#save-round-btn');
+  const anywayBtn = $('#save-anyway-btn');
+  if (anywayBtn && saveBtn) anywayBtn.addEventListener('click', () => {
+    if (!confirm(`未入力のホールが ${missing.length}ホールあります。このまま確定保存しますか？`)) return;
+    saveBtn.disabled = false;
+    saveBtn.click();
+  });
   $('#back-hole-btn').addEventListener('click', () => show('hole'));
   $('#export-btn').addEventListener('click', () => exportRoundJson(s));
   $('#make-book-btn').addEventListener('click', async ev => {

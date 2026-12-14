@@ -286,6 +286,26 @@ table.scorecard tr.sc-par td { color: #57606a; background: #fafafa; }
 /* 変更履歴モーダルの更新ボタン（上部） */
 .cl-update-top { margin: 0 0 8px; }
 
+/* ---------- 12. 入力スピード向上・誤操作防止 Phase 2（v0.7.57） ---------- */
+/* 同伴者提案チップ（設計1） */
+.partner-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; align-items: center; }
+.partner-chips .chips-label { font-size: 12px; color: #57606a; }
+.partner-chip:disabled { opacity: .45; }
+/* Undoボタン（設計2） */
+.undo-row { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; }
+.undo-row button { font-size: 13px; padding: 6px 10px; }
+/* 次の番手ハイライト（設計3）。inset のためレイアウトがずれない */
+.club-btn.suggest { box-shadow: 0 0 0 2px #e0a63f inset; }
+/* 攻略メモバッジ（設計4） */
+.strategy-badge { font-size: 14px; margin-left: 4px; }
+/* 同伴者パー基準ボタン（設計5） */
+.par-btns { display: flex; gap: 4px; margin: 2px 0 6px; }
+.par-btn { flex: 1; font-size: 13px; padding: 6px 0; min-width: 0; }
+.par-btn.active { background: linear-gradient(180deg, var(--green-bright), var(--green)); border-color: var(--green-dark); color: #fff; font-weight: bold; }
+/* 未入力ホールガード（設計6） */
+.missing-holes { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.missing-holes button { font-size: 13px; padding: 6px 12px; }
+
 /* ---------- 10. 防御コード（位置・内容とも不変） ---------- */
 html, body { overscroll-behavior: none; overflow-x: hidden; overflow-x: clip; } /* 引っ張り更新・横揺れ防止（PWA共通ベース仕様）。overflow-x: hidden は Android Chrome で html/body をスクロールコンテナ化し縦スクロール全体が効かなくなる事象があるため、対応ブラウザではスクロールコンテナを作らない clip を優先する（hidden は旧ブラウザ向けフォールバック。2026-11-26 v0.7.31） */
 * { touch-action: manipulation; } /* v0.4.3: ダブルタップズーム無効化 */
