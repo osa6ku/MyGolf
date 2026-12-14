@@ -12,7 +12,8 @@
   - フェイルファスト（いずれかのステップが非0終了した時点で後続を自動停止）
   - 冪等性前提の途中再開（--from-step 1..4 / --skip-payloads / --skip-dist / --skip-book / --skip-sheet）
   - --dry-run によるコマンド・パス事前確認
-  - ログ出力（logs/post_round_<YYYY-MM-DD>.log）
+  - --test による通しテスト（Step 2 は --dry-run、Step 3 は ScoreBook_TEST.html へ出力し納品物を上書きしない、Step 4 はスキップ）
+  - ログ出力（logs/post_round_<YYYY-MM-DD>.log、テスト時は logs/post_round_<YYYY-MM-DD>_test.log）
 """
 
 from __future__ import annotations
@@ -46,6 +47,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--skip-book", action="store_true", help="Step 3（スコアブック生成）をスキップ")
     p.add_argument("--skip-sheet", action="store_true", help="Step 4（集計シート更新）をスキップ")
     p.add_argument("--dry-run", action="store_true", help="実行せず検証と予定コマンド表示のみ行う")
+    p.add_argument("--test", action="store_true", help="テストモードで実行する（Step 2 は --dry-run、Step 3 は ScoreBook_TEST.html へ出力し納品物を上書きしない、Step 4 はスキップ。ログは post_round_<日付>_test.log）")
     p.add_argument("--log-dir", default="", help="ログ保存先ディレクトリ（既定: <workspace>/mygolf/logs）")
     return p.parse_args(argv)
 
@@ -73,6 +75,15 @@ def resolve_paths(args: argparse.Namespace) -> dict[str, Path]:
 
 
 def build_plan(args: argparse.Namespace, paths: dict[str, Path]) -> list[dict]:
+    # --test: Step 2 は --dry-run（GAS へ送らない）、Step 3 はテスト用出力先へ
+    # （納品物を上書きしない）、Step 4 はスキップ（build_sheet.py に --dry-run がないため）
+    test_outpath = str(paths["book_dir"] / "ScoreBook_TEST.html")
+    dist_cmd = [args.python, str(paths["dist_script"]), "--date", args.date]
+    if args.test:
+        dist_cmd.append("--dry-run")
+    book_cmd = [args.python, str(paths["book_script"])]
+    if args.test:
+        book_cmd.append(test_outpath)
     steps = [
         {
             "no": 1,
@@ -91,7 +102,7 @@ def build_plan(args: argparse.Namespace, paths: dict[str, Path]) -> list[dict]:
             "enabled": args.from_step <= 2 and not args.skip_dist,
             "script": paths["dist_script"],
             "cwd": paths["dist_script"].parent,
-            "cmd": [args.python, str(paths["dist_script"]), "--date", args.date],
+            "cmd": dist_cmd,
             "required_files": [paths["dist_script"], paths["gas_url_file"]],
         },
         {
@@ -100,13 +111,13 @@ def build_plan(args: argparse.Namespace, paths: dict[str, Path]) -> list[dict]:
             "enabled": args.from_step <= 3 and not args.skip_book,
             "script": paths["book_script"],
             "cwd": paths["book_script"].parent,
-            "cmd": [args.python, str(paths["book_script"])],
+            "cmd": book_cmd,
             "required_files": [paths["book_script"]],
         },
         {
             "no": 4,
             "name": "集計スプレッドシート更新 (build_sheet.py)",
-            "enabled": args.from_step <= 4 and not args.skip_sheet,
+            "enabled": args.from_step <= 4 and not args.skip_sheet and not args.test,
             "script": paths["sheet_script"],
             "cwd": paths["sheet_script"].parent,
             "cmd": [args.python, str(paths["sheet_script"])],
@@ -144,6 +155,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     print(f"=== MyGolf Post-Round Pipeline ({args.date}) ===")
+    if args.test:
+        print("  *** TEST MODE: Step 2 は --dry-run、Step 3 は ScoreBook_TEST.html へ出力、Step 4 はスキップ ***")
     for st in steps:
         mark = "RUN " if st["enabled"] else "SKIP"
         print(f"  [{mark}] Step {st['no']}: {st['name']}")
@@ -164,7 +177,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     paths["log_dir"].mkdir(parents=True, exist_ok=True)
-    log_path = paths["log_dir"] / f"post_round_{args.date}.log"
+    log_name = f"post_round_{args.date}_test.log" if args.test else f"post_round_{args.date}.log"
+    log_path = paths["log_dir"] / log_name
     started = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     with log_path.open("a", encoding="utf-8") as logf:
