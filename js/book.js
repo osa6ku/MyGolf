@@ -808,8 +808,16 @@ function parseJsonField(v, fallback) {
 }
 
 // スコアブック1ページ分の PDF バイト列を作る（generateArtifacts と作り直しで共通）
+// 軽量化（v0.7.65）：フル解像度（2480×1754）で描いてから1240×877へ縮小し、JPEG画質0.70でJPEG化する。
+// 50KB/ページはラスター画像では読める解像度で到達不可のため、目標は大幅軽減（1ページ85〜167KB、合計約18〜30MB）とする。
 async function makeBookPagePdf(data) {
-  const jpgBytes = await canvasToBytes(drawBookPage(data), 'image/jpeg', 0.92);
+  const JPG_W = 1240, JPG_H = 877, JPG_Q = 0.70;
+  const fullCv = drawBookPage(data);
+  const smallCv = document.createElement('canvas');
+  smallCv.width = JPG_W; smallCv.height = JPG_H;
+  const sctx = smallCv.getContext('2d');
+  sctx.drawImage(fullCv, 0, 0, JPG_W, JPG_H);
+  const jpgBytes = await canvasToBytes(smallCv, 'image/jpeg', JPG_Q);
   const { PDFDocument } = window.PDFLib;
   const pageDoc = await PDFDocument.create();
   const page = pageDoc.addPage([841.89, 595.28]); // A4横 (pt)
