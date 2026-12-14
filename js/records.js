@@ -244,6 +244,81 @@ export function aggregateClubMiss(entries) {
     .sort((a, b) => order(a.club) - order(b.club) || b.total - a.total || a.club.localeCompare(b.club, 'ja'));
 }
 
+// 番手別 FWキープ率（v0.7.61 Phase 3）：Par4/5 の1打目が対象。
+// 戻り値 { [club]: { total, hit } }
+export function clubFwFromRecord(record) {
+  let hj = record && record.holes_json;
+  if (typeof hj === 'string') { try { hj = JSON.parse(hj); } catch (e) { hj = null; } }
+  const shotsArr = (hj && hj.shots) || [];
+  const pars = (hj && hj.pars) || [];
+  const fws = (hj && hj.fw) || [];
+  const out = {};
+  for (let h = 0; h < shotsArr.length; h++) {
+    const par = Number(pars[h]) || 4;
+    if (par < 4) continue;
+    const hole = shotsArr[h] || [];
+    const sh = hole[0];
+    if (!sh) continue;
+    const c = canonClub(sh.club);
+    if (!c || c === 'PT' || c === 'PT外' || NON_CLUB_MARKERS.has(c)) continue;
+    const hit = sh.res ? sh.res === '◯' : fws[h] === 'K';
+    if (!out[c]) out[c] = { total: 0, hit: 0 };
+    out[c].total++;
+    if (hit) out[c].hit++;
+  }
+  return out;
+}
+
+// 番手別 グリーンオン率（v0.7.61 Phase 3）：次打が PT（PT外除く）またはチップイン（最終打かつ ◯）をオン成功とする。
+// 分母：Par3は1打目〜、Par4は2打目〜、Par5以上は3打目〜（ただし2打目でオンした場合も含む）。最初のPT以降は除外。
+// 戻り値 { [club]: { total, hit } }
+export function clubGirFromRecord(record) {
+  let hj = record && record.holes_json;
+  if (typeof hj === 'string') { try { hj = JSON.parse(hj); } catch (e) { hj = null; } }
+  const shotsArr = (hj && hj.shots) || [];
+  const pars = (hj && hj.pars) || [];
+  const out = {};
+  for (let h = 0; h < shotsArr.length; h++) {
+    const par = Number(pars[h]) || 4;
+    const hole = shotsArr[h] || [];
+    const minIdx = par <= 3 ? 0 : (par === 4 ? 1 : 2);
+    for (let k = 0; k < hole.length; k++) {
+      const sh = hole[k];
+      const c = canonClub(sh && sh.club);
+      if (c === 'PT') break; // グリーンオン到達後のパット以降は対象外
+      if (!c || c === 'PT外' || NON_CLUB_MARKERS.has(c)) continue;
+      const nextClub = k + 1 < hole.length ? canonClub(hole[k + 1] && hole[k + 1].club) : '';
+      const isChipIn = k === hole.length - 1 && sh && sh.res === '◯';
+      const hit = nextClub === 'PT' || isChipIn;
+      if (k < minIdx && !hit) continue;
+      if (!out[c]) out[c] = { total: 0, hit: 0 };
+      out[c].total++;
+      if (hit) out[c].hit++;
+    }
+  }
+  return out;
+}
+
+// entries: [{fw|gir}] → [{club, total, hit, rate}]（対象5打以上）
+function aggregateClubRate(entries, field) {
+  const map = new Map();
+  for (const e of entries || []) {
+    for (const [club, r] of Object.entries((e && e[field]) || {})) {
+      if (!map.has(club)) map.set(club, { club, total: 0, hit: 0 });
+      const a = map.get(club);
+      a.total += r.total || 0;
+      a.hit += r.hit || 0;
+    }
+  }
+  const order = c => { const i = DEFAULT_CLUBS.indexOf(c); return i < 0 ? 100 : i; };
+  return [...map.values()]
+    .filter(a => a.total >= 5)
+    .map(a => ({ ...a, rate: Math.round(a.hit / a.total * 100) }))
+    .sort((a, b) => order(a.club) - order(b.club) || b.total - a.total || a.club.localeCompare(b.club, 'ja'));
+}
+export function aggregateClubFw(entries) { return aggregateClubRate(entries, 'fw'); }
+export function aggregateClubGir(entries) { return aggregateClubRate(entries, 'gir'); }
+
 // 飛距離集計のルール（v0.7.43、ユーザー決定。v0.7.47でペナルティ／OB除外と10yd未満除外を追加）:
 // ・ウェッジ（50°/54°/58°）は短く打つショットが大半で飛距離の意味が薄いため集計対象外。
 // ・それ以外は中央値を基準に外れ値（中央値の60%未満・140%超）を除いてから平均・最大を出す
@@ -262,7 +337,7 @@ const DIST_MIN_N = 5;
 export function aggregateClubs(entries) {
   const map = new Map();
   const ensure = club => {
-    if (!map.has(club)) map.set(club, { club, count: 0, last: '', distAll: [] });
+    if (!map.has(club)) map.set(club, { club, count: 0, last: '', distAll: [], byDate: new Map() });
     return map.get(club);
   };
   for (const e of entries || []) {
@@ -271,28 +346,54 @@ export function aggregateClubs(entries) {
       a.count += n;
       if (e.date && e.date > a.last) a.last = e.date;
     }
+    const dk = e.date || '';
     for (const d of e.dists || []) {
       if (!d || !Number.isFinite(d.dist)) continue;
       const a = ensure(d.club);
       a.distAll.push(d.dist);
-      if (e.date && e.date > a.last) a.last = e.date;
+      if (dk) {
+        if (!a.byDate.has(dk)) a.byDate.set(dk, []);
+        a.byDate.get(dk).push(d.dist);
+        if (dk > a.last) a.last = dk;
+      }
     }
   }
   for (const a of map.values()) {
     const all = a.distAll;
+    const byDate = a.byDate;
     delete a.distAll;
+    delete a.byDate;
     a.distN = WEDGE_CLUBS.has(a.club) ? null : 0;
     a.avgDist = null;
     a.maxDist = null;
+    a.trend = null; // 直近3ラウンド平均 − それ以前平均（yd）
     if (a.distN === null || !all.length) continue;
     const sorted = [...all].sort((x, y) => x - y);
     const mid = sorted.length >> 1;
     const med = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-    const kept = sorted.filter(v => v >= med * 0.6 && v <= med * 1.4);
+    const lo = med * 0.6, hi = med * 1.4;
+    const kept = sorted.filter(v => v >= lo && v <= hi);
     a.distN = kept.length;
     if (kept.length >= DIST_MIN_N) {
       a.avgDist = Math.round(kept.reduce((s, v) => s + v, 0) / kept.length);
       a.maxDist = kept[kept.length - 1];
+      // 直近3ラウンド vs それ以前の飛距離トレンド（双方3打以上あるときのみ）
+      const dates = [...byDate.keys()].sort();
+      if (dates.length >= 2) {
+        const recentSet = new Set(dates.slice(-3));
+        const recent = [], prev = [];
+        for (const [dt, vals] of byDate) {
+          for (const v of vals) {
+            if (v < lo || v > hi) continue;
+            (recentSet.has(dt) ? recent : prev).push(v);
+          }
+        }
+        if (recent.length >= 3 && prev.length >= 3) {
+          const rAvg = recent.reduce((s, v) => s + v, 0) / recent.length;
+          const pAvg = prev.reduce((s, v) => s + v, 0) / prev.length;
+          a.trend = Math.round(rAvg - pAvg);
+        }
+      }
     }
   }
   const order = c => { const i = DEFAULT_CLUBS.indexOf(c); return i < 0 ? 100 : i; };
@@ -301,8 +402,8 @@ export function aggregateClubs(entries) {
 }
 
 // ラウンド単位のクラブ本数キャッシュ（メモリ＋IndexedDB。ラウンドは保存後に変わらない前提）
-// v0.7.50：ミス内訳（miss）を追加したためキーを clubCountsV2 へ切り替えた（旧 V1 は無視される）
-let _clubPerRound = null; // Map<round_id, {date, counts, miss}>
+// v0.7.50：miss を追加して V2 へ。v0.7.61：fw（FWキープ率）・gir（グリーンオン率）を追加して clubCountsV3 へ切替
+let _clubPerRound = null; // Map<round_id, {date, counts, miss, fw, gir}>
 let _clubLoad = null;     // {status:'loading'|'done', done, total, failed}
 const _clubFailed = new Set();
 
@@ -310,7 +411,7 @@ async function loadClubCache() {
   if (_clubPerRound) return _clubPerRound;
   _clubPerRound = new Map();
   try {
-    const saved = await getMeta('clubCountsV2', null);
+    const saved = await getMeta('clubCountsV3', null);
     if (saved) for (const [id, v] of Object.entries(saved)) _clubPerRound.set(id, v);
   } catch (e) { /* キャッシュが読めなくても取得し直せばよい */ }
   return _clubPerRound;
@@ -384,7 +485,13 @@ async function ensureClubData(root, rounds) {
       const r = targets[idx++];
       try {
         const rec = await fetchRound(r.round_id);
-        cache.set(r.round_id, { date: r.date, counts: clubCountsFromRecord(rec), miss: clubMissFromRecord(rec) });
+        cache.set(r.round_id, {
+          date: r.date,
+          counts: clubCountsFromRecord(rec),
+          miss: clubMissFromRecord(rec),
+          fw: clubFwFromRecord(rec),
+          gir: clubGirFromRecord(rec),
+        });
       } catch (e) {
         _clubLoad.failed++;
         _clubFailed.add(r.round_id); // 今回は諦める（次回表示時に再挑戦）
@@ -396,7 +503,7 @@ async function ensureClubData(root, rounds) {
   await Promise.all(Array.from({ length: 5 }, worker));
   await loadDistances();
   _clubLoad.status = 'done';
-  try { await setMeta('clubCountsV2', Object.fromEntries(cache)); } catch (e) { /* 保存失敗は次回再取得で吸収 */ }
+  try { await setMeta('clubCountsV3', Object.fromEntries(cache)); } catch (e) { /* 保存失敗は次回再取得で吸収 */ }
   if (document.body.contains(root)) renderView(root, _cache);
 }
 
@@ -418,6 +525,29 @@ function missSectionHtml(entries) {
       `${a.top2.map(t => `${esc(t.res)}${t.n}`).join('・')}　ミス ${a.missRate}%</div>`).join('');
 }
 
+function fwSectionHtml(entries) {
+  const rows = aggregateClubFw(entries);
+  if (!rows.length) return '';
+  return `<h4>番手別 FWキープ率（Par4/5・1打目）</h4>` +
+    rows.map(a =>
+      `<div class="rec-miss"><span class="rec-miss-club">${esc(a.club)}</span>　FW ${a.rate}%（${a.hit}/${a.total}）</div>`).join('');
+}
+
+function girSectionHtml(entries) {
+  const rows = aggregateClubGir(entries);
+  if (!rows.length) return '';
+  return `<h4>番手別 グリーンオン率（次打PT＋チップイン）</h4>` +
+    rows.map(a =>
+      `<div class="rec-miss"><span class="rec-miss-club">${esc(a.club)}</span>　ON ${a.rate}%（${a.hit}/${a.total}）</div>`).join('');
+}
+
+function fmtTrend(t) {
+  if (t == null) return '—';
+  if (t >= 2) return `↗+${t}`;
+  if (t <= -2) return `↘${t}`;
+  return '→±0';
+}
+
 function clubSectionHtml(filtered) {
   const open = _openSections.has('clubs');
   let body;
@@ -425,7 +555,7 @@ function clubSectionHtml(filtered) {
     const entries = filtered.map(r => {
       const c = _clubPerRound.get(r.round_id);
       if (!c) return null;
-      return { date: c.date, counts: c.counts, miss: c.miss, dists: (_clubDist && _clubDist.get(r.round_id)) || [] };
+      return { date: c.date, counts: c.counts, miss: c.miss, fw: c.fw, gir: c.gir, dists: (_clubDist && _clubDist.get(r.round_id)) || [] };
     }).filter(Boolean);
     const rows = aggregateClubs(entries);
     const roundsWithShots = entries.filter(e => Object.keys(e.counts || {}).length).length;
@@ -436,16 +566,18 @@ function clubSectionHtml(filtered) {
       // 飛距離を計算しない番手（ウェッジ・対象5打未満）は表に出さない（v0.7.44、ユーザー指示）
       const shown = rows.filter(r => r.avgDist != null);
       const trs = shown.map(r =>
-        `<tr><td>${esc(r.club)}</td><td>${r.count}</td><td>${r.distN ? r.distN : '—'}</td><td>${r.avgDist}</td><td>${r.maxDist}</td><td>${esc(r.last || '—')}</td></tr>`).join('');
+        `<tr><td>${esc(r.club)}</td><td>${r.count}</td><td>${r.distN ? r.distN : '—'}</td><td>${r.avgDist}</td><td>${r.maxDist}</td><td>${fmtTrend(r.trend)}</td></tr>`).join('');
       body = (shown.length
-        ? `<table class="score-table"><tr><th>クラブ</th><th>本数</th><th>対象数</th><th>平均(yd)</th><th>最大(yd)</th><th>最終使用</th></tr>${trs}</table>`
+        ? `<table class="score-table"><tr><th>クラブ</th><th>本数</th><th>対象</th><th>平均(yd)</th><th>最大(yd)</th><th>傾向</th></tr>${trs}</table>`
         : `<p class="hint">飛距離の集計対象（対象5打以上）があるクラブはまだありません。</p>`) +
         `<p class="hint">集計対象：${filtered.length}ラウンド中、ショット記録のある${roundsWithShots}ラウンド・計${totalShots}打（フィルタ連動）。` +
         (distRounds
-          ? `飛距離（平均・最大）は Garmin で記録した${distRounds}ラウンドのショットから、ペナルティ／OBのショットと10yd未満の誤検出を除き、外れ値（中央値の60%未満・140%超）を除いて集計しています（対象数${distShots}打、同定・推定できたショットのみ）。対象が5打以上あるクラブだけを表に表示し、ウェッジ（50°・54°・58°）は飛距離集計の対象外です。`
+          ? `飛距離（平均・最大）は Garmin で記録した${distRounds}ラウンドのショットから、ペナルティ／OBのショットと10yd未満の誤検出を除き、外れ値（中央値の60%未満・140%超）を除いて集計しています（対象数${distShots}打、同定・推定できたショットのみ）。傾向は直近3ラウンドとそれ以前の平均差（双方3打以上）。対象が5打以上あるクラブだけを表に表示し、ウェッジ（50°・54°・58°）は飛距離集計の対象外です。`
           : `飛距離は Garmin 記録を取り込んだラウンドから順次表示されます（この条件ではまだ対象ラウンドがありません）。`) +
         `パット（PT）とグリーン外パット（PT外）は除いて集計しています。` +
         `MyScore 時代のラウンドはショット記録が部分的なため、本数が少なめに出ます。</p>` +
+        fwSectionHtml(entries) +
+        girSectionHtml(entries) +
         missSectionHtml(entries);
     } else {
       body = '<p class="hint">この条件ではショット記録のあるラウンドがありません。</p>';

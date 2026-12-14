@@ -9,115 +9,13 @@
 //   ホールが未完了ならトーストで知らせる（ブロックしない。同一ホール・同一状態で一度だけ）
 // - 4人のときはトモダチの組分けと対象ポイントを上部に表示する
 import { getState, scheduleSave, saveNow, rotateGeneration, totals, syncDerived, holeOutState } from './state.js';
-import { saveDraft, fetchShotDistances } from './sync.js';
-import { getMeta, setMeta } from './db.js';
+import { saveDraft } from './sync.js';
 import { calcTomodachi, playerList } from './game.js';
 import { buildHalfShareData, shareHalfImage } from './book.js';
 import { DEFAULT_CLUBS, SHOT_RESULTS } from './config.js';
 
 let onNavigate = () => {};
 export function setHoleNavHandler(fn) { onNavigate = fn; }
-
-// --- 次の番手スマートハイライト（v0.7.57 Phase 2） ---
-// ShotDistances 実績のクラブ別中央値。records.js と同じ meta キー 'clubDistV1' を
-// キャッシュとして再利用する（ラウンド別 [{club, dist}]）。中央値なしの番手は候補外。
-let _clubMedians = null; // Map(club -> median) | null（未読込）
-let _clubMedState = 'idle'; // idle | loading | done
-const NO_DIST_CLUBS = new Set(['PT', 'PT外', '50°', '54°', '58°']); // 飛距離を食わない打として0扱い
-
-function medianOf(arr) {
-  const a = [...arr].sort((x, y) => x - y);
-  const mid = a.length >> 1;
-  return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
-}
-
-function mediansFromDistMap(byRound) {
-  const byClub = new Map();
-  for (const list of byRound.values()) {
-    for (const d of list || []) {
-      if (!d || !Number.isFinite(d.dist)) continue;
-      if (!byClub.has(d.club)) byClub.set(d.club, []);
-      byClub.get(d.club).push(d.dist);
-    }
-  }
-  const out = new Map();
-  for (const [club, dists] of byClub) {
-    if (dists.length >= 5) out.set(club, medianOf(dists)); // 対象5打未満は中央値なし（records.js と同じ閾値）
-  }
-  return out;
-}
-
-// ShotDistances 行から records.js と同一の除外規則でラウンド別配列を作る
-// （GAS の行は dist_yd。キャッシュへは records.js と同じ {club, dist} 形で保存する）
-function distShotsByRound(shots) {
-  const byRound = new Map();
-  for (const s of shots || []) {
-    const clubRaw = String((s && s.club) || '').trim();
-    const club = DEFAULT_CLUBS.find(d => d.toLowerCase() === clubRaw.toLowerCase()) || clubRaw;
-    const dist = Number(s && s.dist_yd);
-    if (!club || !Number.isFinite(dist)) continue;
-    if (s && (s.pen || s.ob)) continue; // ペナルティ／OBのショットは除外（v0.7.47）
-    if (dist < 10) continue; // 10yd未満は誤検出として除外（v0.7.47）
-    const kind = String((s && s.kind) || 'id');
-    if (!(kind === 'id' || kind === 'ref' || (kind === 'unknown' && !clubRaw.includes('/')))) continue;
-    if (!byRound.has(s.round_id)) byRound.set(s.round_id, []);
-    byRound.get(s.round_id).push({ club, dist });
-  }
-  return byRound;
-}
-
-async function ensureClubMedians(root) {
-  if (_clubMedState !== 'idle') return;
-  _clubMedState = 'loading';
-  try {
-    let byRound = null;
-    try {
-      const saved = await getMeta('clubDistV1', null);
-      if (saved) byRound = new Map(Object.entries(saved));
-    } catch (_) { /* キャッシュ読み失敗は取得へ進む */ }
-    if (!byRound || !byRound.size) {
-      const shots = await fetchShotDistances();
-      byRound = distShotsByRound(shots);
-      try { await setMeta('clubDistV1', Object.fromEntries(byRound)); } catch (_) { /* 保存失敗は次回取得で吸収 */ }
-    }
-    _clubMedians = mediansFromDistMap(byRound);
-  } catch (_) {
-    // GAS 未更新・通信失敗時は中央値なし（ハイライトなし）で続行する
-    if (!_clubMedians) _clubMedians = new Map();
-  }
-  _clubMedState = 'done';
-  // 取得完了後に現在のホールを再描画する（ホールが変わっていても renderHole が現ホールを描く）
-  if (root && root.isConnected && getState()) renderHole(root);
-}
-
-// 2打目以降の候補番手（最大2つ）。推定残距離＋中央値＋Par で決める。
-// 番手遷移は v0.7.57 では使わない（設計書 §3-4）。
-function suggestClubs(s, i) {
-  if (!_clubMedians) return [];
-  const shots = s.shots[i] || [];
-  if (!shots.length) return []; // ティーショットではハイライトしない
-  if (!(s.yards[i] > 0)) return []; // 距離0のホールではハイライトしない
-  const med = c => _clubMedians.get(c);
-  let remain = s.yards[i];
-  for (const sh of shots) {
-    const c = sh && sh.club;
-    if (!c || NO_DIST_CLUBS.has(c)) continue;
-    const m = med(c);
-    if (m) remain -= m;
-  }
-  if (remain < 0) remain = 0;
-  const par = s.pars[i] || 4;
-  const second = shots.length === 1;
-  let pool;
-  if (second) pool = par === 3 ? ['W', '50°', '54°', '58°', 'ChipR', '8i', '9i'] : ['5W', '5H', '6i', '7i', '8i', '9i', 'W'];
-  else pool = ['W', '50°', '54°', '58°', 'ChipR', '9i', '8i'];
-  return pool
-    .filter(c => med(c) != null)
-    .map(c => ({ club: c, gap: Math.abs(med(c) - remain) }))
-    .sort((a, b) => a.gap - b.gap)
-    .slice(0, 2)
-    .map(x => x.club);
-}
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -235,9 +133,6 @@ export function renderHole(root) {
   };
 
   const strategy = ((s.strategies && s.strategies[i]) || '').replace(/\s+/g, ' ').trim();
-  // 次の番手ハイライト：2打目以降で中央値が読み込めていれば候補を出す
-  if (shots.length && _clubMedState === 'idle') ensureClubMedians(root);
-  const suggested = suggestClubs(s, i);
   // 付随記録の対象ショット（選択中がなければ最後のショット）
   const target = shots.length ? (selShot >= 0 && selShot < shots.length ? selShot : shots.length - 1) : -1;
   const tsh = target >= 0 ? shots[target] : null;
@@ -266,7 +161,7 @@ export function renderHole(root) {
     </div>
     <div class="shots-list">${shots.map(shotBox).join('') || '<span class="hint">まだショットがありません</span>'}</div>
     <div class="club-grid">${DEFAULT_CLUBS.map(c =>
-      `<button type="button" class="club-btn ${pendingClub === c ? 'active' : ''} ${suggested.includes(c) ? 'suggest' : ''}" data-club="${c}">${c}</button>`).join('')}</div>
+      `<button type="button" class="club-btn ${pendingClub === c ? 'active' : ''}" data-club="${c}">${c}</button>`).join('')}</div>
     <div class="res-grid">${SHOT_RESULTS.map(r =>
       `<button type="button" class="res-btn" data-res="${r}">${r}</button>`).join('')}</div>
     <div id="shot-msg" class="warn" style="display:none">まず番手を選んでください</div>
