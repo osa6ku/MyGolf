@@ -269,28 +269,32 @@ export function clubFwFromRecord(record) {
   return out;
 }
 
-// 番手別 グリーンオン率（v0.7.61 Phase 3）：次打が PT（PT外除く）またはチップイン（最終打かつ ◯）をオン成功とする。
-// 分母：Par3は1打目〜、Par4は2打目〜、Par5以上は3打目〜（ただし2打目でオンした場合も含む）。最初のPT以降は除外。
+// 番手別 グリーンオン率（v0.7.61 Phase 3／v0.7.62 対象条件修正）：
+// 対象ショットは「Par3 の1打目（k === 0）、または Par4/5 の2打目以降（k >= 1）」に限定。
+// Par4/5 の1打目（1W等のティーショット）は分母・分子から完全除外（FWキープ率側で評価）。
+// 最初の PT 到達以降は除外。次打が PT（PT外除く）またはチップイン（最終打かつ ◯ でパット0）をオン成功とする。
 // 戻り値 { [club]: { total, hit } }
 export function clubGirFromRecord(record) {
   let hj = record && record.holes_json;
   if (typeof hj === 'string') { try { hj = JSON.parse(hj); } catch (e) { hj = null; } }
   const shotsArr = (hj && hj.shots) || [];
   const pars = (hj && hj.pars) || [];
+  const putts = (hj && hj.putts) || [];
   const out = {};
   for (let h = 0; h < shotsArr.length; h++) {
     const par = Number(pars[h]) || 4;
     const hole = shotsArr[h] || [];
-    const minIdx = par <= 3 ? 0 : (par === 4 ? 1 : 2);
+    const holePutts = putts[h] != null ? Number(putts[h]) : 0;
     for (let k = 0; k < hole.length; k++) {
       const sh = hole[k];
       const c = canonClub(sh && sh.club);
       if (c === 'PT') break; // グリーンオン到達後のパット以降は対象外
       if (!c || c === 'PT外' || NON_CLUB_MARKERS.has(c)) continue;
+      const isTarget = (par === 3 && k === 0) || (par >= 4 && k >= 1);
+      if (!isTarget) continue;
       const nextClub = k + 1 < hole.length ? canonClub(hole[k + 1] && hole[k + 1].club) : '';
-      const isChipIn = k === hole.length - 1 && sh && sh.res === '◯';
+      const isChipIn = k === hole.length - 1 && sh && sh.res === '◯' && holePutts === 0;
       const hit = nextClub === 'PT' || isChipIn;
-      if (k < minIdx && !hit) continue;
       if (!out[c]) out[c] = { total: 0, hit: 0 };
       out[c].total++;
       if (hit) out[c].hit++;
@@ -402,7 +406,7 @@ export function aggregateClubs(entries) {
 }
 
 // ラウンド単位のクラブ本数キャッシュ（メモリ＋IndexedDB。ラウンドは保存後に変わらない前提）
-// v0.7.50：miss を追加して V2 へ。v0.7.61：fw（FWキープ率）・gir（グリーンオン率）を追加して clubCountsV3 へ切替
+// v0.7.50：miss を追加して V2 へ。v0.7.61：fw・gir を追加して V3 へ。v0.7.62：gir 対象条件修正に伴い clubCountsV4 へ切替
 let _clubPerRound = null; // Map<round_id, {date, counts, miss, fw, gir}>
 let _clubLoad = null;     // {status:'loading'|'done', done, total, failed}
 const _clubFailed = new Set();
@@ -411,7 +415,7 @@ async function loadClubCache() {
   if (_clubPerRound) return _clubPerRound;
   _clubPerRound = new Map();
   try {
-    const saved = await getMeta('clubCountsV3', null);
+    const saved = await getMeta('clubCountsV4', null);
     if (saved) for (const [id, v] of Object.entries(saved)) _clubPerRound.set(id, v);
   } catch (e) { /* キャッシュが読めなくても取得し直せばよい */ }
   return _clubPerRound;
@@ -503,7 +507,7 @@ async function ensureClubData(root, rounds) {
   await Promise.all(Array.from({ length: 5 }, worker));
   await loadDistances();
   _clubLoad.status = 'done';
-  try { await setMeta('clubCountsV3', Object.fromEntries(cache)); } catch (e) { /* 保存失敗は次回再取得で吸収 */ }
+  try { await setMeta('clubCountsV4', Object.fromEntries(cache)); } catch (e) { /* 保存失敗は次回再取得で吸収 */ }
   if (document.body.contains(root)) renderView(root, _cache);
 }
 
@@ -536,7 +540,7 @@ function fwSectionHtml(entries) {
 function girSectionHtml(entries) {
   const rows = aggregateClubGir(entries);
   if (!rows.length) return '';
-  return `<h4>番手別 グリーンオン率（次打PT＋チップイン）</h4>` +
+  return `<h4>番手別 グリーンオン率（Par3・1打目／Par4・5・2打目以降）</h4>` +
     rows.map(a =>
       `<div class="rec-miss"><span class="rec-miss-club">${esc(a.club)}</span>　ON ${a.rate}%（${a.hit}/${a.total}）</div>`).join('');
 }
