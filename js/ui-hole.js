@@ -296,9 +296,9 @@ export function renderHole(root) {
       ${miniStepper('スコア', p.scores[i] || s.pars[i], 'p-score', `data-partner="${pi}"`)}
     </div>
     <div class="par-btns">${[-1, 0, 1, 2, 3].map(d => {
-      const label = d === 0 ? 'E' : (d > 0 ? `+${d}` : `${d}`);
-      const active = (p.scores[i] || s.pars[i]) - s.pars[i] === d;
-      return `<button type="button" class="par-btn ${active ? 'active' : ''}" data-par-delta="${d}" data-partner="${pi}">${label}</button>`;
+      const score = Math.min(20, Math.max(1, s.pars[i] + d));
+      const active = (p.scores[i] || 0) > 0 && p.scores[i] === score;
+      return `<button type="button" class="par-btn ${active ? 'active' : ''}" data-par-delta="${d}" data-partner="${pi}">${score}</button>`;
     }).join('')}</div>`).join('')}
   </section>` : ''}
 
@@ -519,7 +519,7 @@ function bindHoleEvents(root) {
     });
   });
 
-  // 同伴者スコア：パー基準1タップ（-1 / E / +1 / +2 / +3）
+  // 同伴者スコア：現在Par基準1タップ（Par-1 / Par / Par+1 / Par+2 / Par+3 の実スコア表示）
   root.querySelectorAll('[data-par-delta]').forEach(btn => {
     btn.addEventListener('click', () => {
       const p = s.partners[Number(btn.dataset.partner)];
