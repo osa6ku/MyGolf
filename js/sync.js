@@ -121,7 +121,9 @@ export async function fetchScoreBook() {
 }
 
 export async function saveScorebookPdf(payload) {
-  return call('saveScorebookPDF', payload, 'POST', 2, 180000);
+  // 181ページの累積PDF（約4MB）のGAS保存は3分を超えることがある
+  // （2026-12-14、3分タイムアウトで作り直しが失敗）。GAS上限6分に収まる5分にする。
+  return call('saveScorebookPDF', payload, 'POST', 2, 300000);
 }
 
 export async function saveShareImage(payload) {
