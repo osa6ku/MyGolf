@@ -108,7 +108,7 @@ async function renderHome() {
   const rebuildBtn = $('#book-rebuild-btn');
   if (rebuildBtn) rebuildBtn.addEventListener('click', async () => {
     if (rebuildBtn.disabled) return;
-    if (!confirm('累積PDFを作り直します。MyGolfで記録したラウンドのページをすべて再生成し、マイスコア時代のページ（176ページ）を引き継いで1つのPDFに再構成します。数分かかることがあります。実行しますか？')) return;
+    if (!confirm('累積PDFを作り直します。全ラウンドのページをデータから再生成し、1つのPDFに再構成します。マイスコア時代のページも MyGolf 形式になります。トモダチは再現されません。数分かかることがあります。実行しますか？')) return;
     rebuildBtn.disabled = true;
     const msg = $('#book-pdf-msg');
     try {
@@ -122,7 +122,7 @@ async function renderHome() {
         const linksEl = $('#book-pdf-links');
         if (linksEl) linksEl.innerHTML = `<p><a class="btn-link" href="${esc(res.pdfUrl)}" target="_blank" rel="noopener">📄 累積PDFを開く</a></p>`;
       }
-      if (msg) msg.textContent = `作り直しが完了しました（全${res.pages}ページ：MyGolf ${res.appCount}ページ＋マイスコア ${res.pages - res.appCount}ページ）。`;
+      if (msg) msg.textContent = `作り直しが完了しました（全${res.pages}ページを再生成しました）。`;
     } catch (e) {
       if (msg) msg.textContent = `作り直しに失敗しました：${e.message || e}`;
     } finally {
