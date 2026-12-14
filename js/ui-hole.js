@@ -335,8 +335,9 @@ function bindHoleEvents(root) {
       const t = (selShot >= 0 && selShot < shots.length) ? selShot : shots.length - 1;
       const sh = shots[t];
       const kind = btn.dataset.mod;
-      if (kind === 'ob') sh.ob = !sh.ob;
-      else if (kind === 'pre4') sh.pre4 = !sh.pre4;
+      // OBとプレ4は同じ扱いのため相互排他にする（2026-12-14決定）。両方付けると打数が+3になるのを防ぐ。
+      if (kind === 'ob') { sh.ob = !sh.ob; if (sh.ob) sh.pre4 = false; }
+      else if (kind === 'pre4') { sh.pre4 = !sh.pre4; if (sh.pre4) sh.ob = false; }
       else if (kind === 'pen') sh.pen = !sh.pen;
       else if (kind === 'bunker') sh.isBunker = !sh.isBunker;
       syncDerived(s, i);

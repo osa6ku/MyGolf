@@ -90,7 +90,7 @@ export function buildBookData(record, tomo) {
   const fw = [];
   for (let i = 0; i < 18; i++) {
     const shots = (hj.shots && hj.shots[i]) || [];
-    const shotsText = shots.map(sh => (sh.club || '') + (sh.res || '') + (sh.pen ? '（ペナ）' : '') + (sh.ob ? '（OB）' : '') + (sh.pre4 ? '（プレ4）' : '')).join(' → ');
+    const shotsText = shots.map(sh => (sh.club || '') + (sh.res || '') + (sh.pen ? '（ペナ）' : '') + (sh.ob ? '（OB）' : '') + (sh.pre4 ? '（プレ4）' : '') + (sh.isBunker ? '（バンカー）' : '')).join(' → ');
     holeLines.push({ shots: shotsText, memo: memos[i + 1] || '' });
     fw.push(fwSymbol((hj.fw || [])[i], (hj.pars || [])[i], shots.length ? (shots[0].res || '') : ''));
   }
@@ -211,7 +211,8 @@ function wrapShotsLine(ctx, text, maxW) {
 }
 
 // ショット列の1行を描く（v0.7.54）。マーカーを含むショットはその打全体を色付けする（v0.7.53はマーカー部分だけ）。
-// 色はスコアブックのホール見出しバッジに合わせる：ペナ＝橙 #e67e22、OB・プレ4＝赤 #c02828（複数マーカーがある打は赤を優先）。
+// 色はスコアブックのホール見出しバッジに合わせる：ペナ＝橙 #e67e22、OB・プレ4＝赤 #c02828、バンカー＝金 #b59a55（2026-12-14決定）。
+// 優先度は赤＞橙＞金（複数マーカーがある打は赤を優先）。
 // 「 → 」で区切って打単位で描く。wrapShotsLine と同じ区切り方・幅計算なので、描画幅は折り返し時の計算と一致する。
 function fillShotsLine(ctx, text, x, y) {
   ctx.textAlign = 'left';
@@ -225,7 +226,8 @@ function fillShotsLine(ctx, text, x, y) {
       cx += sepW;
     }
     ctx.fillStyle = shot.includes('（OB）') || shot.includes('（プレ4）') ? '#c02828'
-      : shot.includes('（ペナ）') ? '#e67e22' : '#222';
+      : shot.includes('（ペナ）') ? '#e67e22'
+      : shot.includes('（バンカー）') ? '#b59a55' : '#222';
     ctx.fillText(shot, cx, y);
     cx += ctx.measureText(shot).width;
   });
@@ -345,7 +347,11 @@ function drawGrid(ctx, x, y, w, d, detail, st) {
         txt = v == null ? '' : '' + v;
         if (row.kind === 'self') { ctx.font = `bold ${st.fontSelf}px ${FONT}`; ctx.fillStyle = '#222'; }
         else if (row.kind === 'par') { ctx.font = `bold ${st.fontMain}px ${FONT}`; ctx.fillStyle = '#222'; }
-        else if (row.kind === 'detail') { ctx.font = `${st.fontDetail}px ${FONT}`; ctx.fillStyle = '#555'; }
+        else if (row.kind === 'detail') {
+          ctx.font = `${st.fontDetail}px ${FONT}`;
+          // ハザード行の数字に統一パレットの色を付ける（2026-12-14決定）。パット行は従来どおり灰色。
+          ctx.fillStyle = row.label === 'バンカー' ? '#b59a55' : row.label === 'OB' ? '#c02828' : row.label === 'ペナルティ' ? '#e67e22' : '#555';
+        }
         else { ctx.font = `${st.fontMain}px ${FONT}`; ctx.fillStyle = '#222'; }
         if (ci === 9 || ci === 19 || ci === 20) ctx.font = `bold ${row.kind === 'detail' ? st.fontDetail : st.fontMain}px ${FONT}`;
       }
@@ -363,8 +369,10 @@ function drawGrid(ctx, x, y, w, d, detail, st) {
   return cy - y;
 }
 
-function drawLegend(ctx, x, y, w, fontPx) {
+function drawLegend(ctx, x, y, w, fontPx, hazards) {
   const items = [['イーグル以下', DIFF_BG['-2']], ['バーディ', DIFF_BG['-1']], ['パー', '#ffffff'], ['ボギー', DIFF_BG['1']], ['ダボ', DIFF_BG['2']], ['トリ以上', DIFF_BG['3']]];
+  // ハザード色の凡例（2026-12-14決定。プレ4はOBと同じ赤のため別項目なし）。
+  if (hazards) items.push(['OB', '#c02828'], ['ペナ', '#e67e22'], ['バンカー', '#b59a55']);
   ctx.font = `${fontPx}px ${FONT}`;
   const labelW = ctx.measureText('色分け: ').width;
   let total = labelW;
@@ -470,7 +478,7 @@ export function drawBookPage(d) {
   // グリッド
   const gridSt = { labelW: 300, labelPad: 22, detailPad: 16, holeH: 42, parH: 42, selfH: 46, detailH: 34, scoreH: 42, npH: 42, fontHole: 28, fontMain: 30, fontSelf: 34, fontDetail: 25 };
   const gridH = drawGrid(ctx, M, 146, CW, d, true, gridSt);
-  drawLegend(ctx, M, 146 + gridH + 28, CW, 25);
+  drawLegend(ctx, M, 146 + gridH + 28, CW, 25, true);
 
   // ホール詳細
   const detY = 146 + gridH + 56;
@@ -505,8 +513,11 @@ export function drawBookPage(d) {
           const li = memoLines.length - 1;
           memoLines[li] = memoLines[li].slice(0, -1) + '…';
         }
+        // メモドット：赤＝OB／ペナ（フラグまたはメモの言葉）、金＝バンカーのみ（同上）、緑＝パー以下、灰＝それ以外。
+        // 優先度は赤＞金＞緑＞灰（2026-12-14決定：バンカーは #b59a55）。
         const memoDot = !memoText ? null
           : ((d.ob && d.ob[i]) || (d.pen && d.pen[i]) || memoText.includes('OB') || memoText.includes('ペナ')) ? '#c02828'
+          : ((d.bunker && d.bunker[i]) || memoText.includes('バンカー')) ? '#b59a55'
           : (d.selfScores[i] && d.pars[i] && d.selfScores[i] <= d.pars[i]) ? '#22663e' : '#999';
         const bh = Math.max(plan.minH, (shotsLines.length + memoLines.length) * plan.lh + 10);
         blocks.push({ i, shotsLines, memoLines, memoDot, bh });

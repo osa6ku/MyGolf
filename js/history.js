@@ -11,11 +11,13 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 // ショット列のマーカーを含むショット全体を色付きspanにする（v0.7.54。v0.7.53はマーカー部分だけだったが、
 // 実機で色が見えにくい／見えないとの指摘を受け、ショット全体に広げた）。
 // esc済みの文字列を「 → 」で分割し、マーカーを含むショットだけをspanで囲む。区切り文字はショット内に現れない。
-// 色はスコアブックのホール見出しバッジに合わせる：ペナ＝橙 #e67e22、OB・プレ4＝赤 #c02828（複数マーカーがある打は赤を優先）。
+// 色はスコアブックのホール見出しバッジに合わせる：ペナ＝橙 #e67e22、OB・プレ4＝赤 #c02828、バンカー＝金 #b59a55
+// （2026-12-14決定。優先度は赤＞橙＞金。プレ4はOBと同じ扱い）。
 const colorShotMarkers = s => s.split(' → ').map(shot => {
   const cls = shot.includes('（OB）') ? 'shot-ob'
     : shot.includes('（プレ4）') ? 'shot-pre4'
-    : shot.includes('（ペナ）') ? 'shot-pen' : null;
+    : shot.includes('（ペナ）') ? 'shot-pen'
+    : shot.includes('（バンカー）') ? 'shot-bk' : null;
   return cls ? `<span class="${cls}">${shot}</span>` : shot;
 }).join(' → ');
 
@@ -207,19 +209,22 @@ function fwRow(syms) {
 
 // OB・ペナ・バンカー用：あったホールだけ数字を出し、0は空白にする（どこで起きたかを見るための表）。
 // その種別が1件も無いラウンドでは行自体を出さない。
+// 数字に統一パレットの色を付ける（2026-12-14決定：OB＝赤 #c02828、ペナ＝橙 #e67e22、バンカー＝金 #b59a55）。
+// プレ4はOBと同じ扱いのため別行なし（ob配列にプレ4が含まれる）。
 function troubleRow(label, values) {
   const total = sumRange(values, 0, 17);
   if (total == null || total === 0) return '';
+  const color = label === 'OB' ? '#c02828' : label === 'ペナ' ? '#e67e22' : label === 'バンカー' ? '#b59a55' : '';
+  const td = v => `<td${v && color ? ` style="color:${color};font-weight:700"` : ''}>${v ? v : ''}</td>`;
   const tds = [];
   for (let half = 0; half < 2; half++) {
     for (let i = half * 9; i < half * 9 + 9; i++) {
-      const v = values[i];
-      tds.push(`<td>${v ? v : ''}</td>`);
+      tds.push(td(values[i]));
     }
     const sub = sumRange(values, half * 9, half * 9 + 8);
-    tds.push(`<td class="sc-sub">${sub ? sub : ''}</td>`);
+    tds.push(`<td class="sc-sub"${sub && color ? ` style="color:${color};font-weight:700"` : ''}>${sub ? sub : ''}</td>`);
   }
-  return `<tr><td class="sc-name">${esc(label)}</td>${tds.join('')}<td class="sc-total">${total}</td></tr>`;
+  return `<tr><td class="sc-name">${esc(label)}</td>${tds.join('')}<td class="sc-total"${color ? ` style="color:${color}"` : ''}>${total}</td></tr>`;
 }
 
 
