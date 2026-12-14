@@ -306,6 +306,14 @@ table.scorecard tr.sc-par td { color: #57606a; background: #fafafa; }
 .missing-holes { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
 .missing-holes button { font-size: 13px; padding: 6px 12px; }
 
+/* ---------- 13. ホール毎ガード（v0.7.58） ---------- */
+/* 移動時通知トースト（設計B・B1）。画面下部・タブバー直上に固定する。
+   タブバーは高さ約50px＋セーフエリアのため、bottom は 58px＋セーフエリアとする。
+   本体は pointer-events: none（下のクラブグリッドへのタップを妨げない）。
+   「戻る」ボタンだけ auto。約4秒で自動消滅する（タイマーが DOM 要素を直接外す）。 */
+.hole-toast { position: fixed; left: 8px; right: 8px; bottom: calc(58px + env(safe-area-inset-bottom)); z-index: 40; display: flex; align-items: center; gap: 8px; background: var(--green-dark); color: #fff; border-radius: 10px; padding: 10px 12px; font-size: 13px; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); pointer-events: none; }
+.hole-toast button { pointer-events: auto; background: rgba(255, 255, 255, .2); border: 1px solid rgba(255, 255, 255, .6); color: #fff; border-radius: 8px; padding: 4px 10px; font-size: 13px; white-space: nowrap; }
+
 /* ---------- 10. 防御コード（位置・内容とも不変） ---------- */
 html, body { overscroll-behavior: none; overflow-x: hidden; overflow-x: clip; } /* 引っ張り更新・横揺れ防止（PWA共通ベース仕様）。overflow-x: hidden は Android Chrome で html/body をスクロールコンテナ化し縦スクロール全体が効かなくなる事象があるため、対応ブラウザではスクロールコンテナを作らない clip を優先する（hidden は旧ブラウザ向けフォールバック。2026-11-26 v0.7.31） */
 * { touch-action: manipulation; } /* v0.4.3: ダブルタップズーム無効化 */

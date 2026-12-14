@@ -5,8 +5,10 @@
 // - FWはティーショット（1打目）の結果から自動導出するので、独立入力はない
 // - 同伴者はスコアのみ（パットなし）
 // - ホール移動は左右ボタンのみ（チップ列は廃止）。移動では確定しない。確定は「ホール確定」だけ
+// - ホール確定時は完了状態をチェックし、未完了なら confirm で聞く（v0.7.58）。移動時は離れた
+//   ホールが未完了ならトーストで知らせる（ブロックしない。同一ホール・同一状態で一度だけ）
 // - 4人のときはトモダチの組分けと対象ポイントを上部に表示する
-import { getState, scheduleSave, saveNow, rotateGeneration, totals, syncDerived } from './state.js';
+import { getState, scheduleSave, saveNow, rotateGeneration, totals, syncDerived, holeOutState } from './state.js';
 import { saveDraft, fetchShotDistances } from './sync.js';
 import { getMeta, setMeta } from './db.js';
 import { calcTomodachi, playerList } from './game.js';
@@ -123,6 +125,41 @@ let pendingClub = '';
 let pendingHole = 0; // pendingClub が属するホール（ホールが変わったらリセット）
 let selShot = -1;    // 付随記録の対象ショット（-1 = 最後のショット）
 let modalOpen = null; // 'score' | 'tomo' | 'strategy' | null
+
+// --- 移動時通知トースト（v0.7.58 B1） ---
+// _toast: {hole, state} | null（離れた未完了ホールの番号と状態）。表示は renderHole が
+// 行い、消去はタイマーまたは「戻る」ボタンが DOM 要素を直接外す（再描画しない＝
+// メモ入力中のフォーカスを奪わない）。_notified: hole index -> 最後に通知した状態
+// （セッション内のみ。完了したら消す。リロードでリセット）。
+let _toast = null;
+let _toastTimer = null;
+const _notified = new Map();
+const TOAST_MS = 4000;
+
+function toastHtml() {
+  if (!_toast) return '';
+  const h = _toast.hole + 1;
+  const msg = _toast.state === 'none' ? `⚠️ ${h}Hはまだ入力されていません` : `⚠️ ${h}Hはパットが未入力です`;
+  return `<div id="hole-toast" class="hole-toast"><span>${msg}</span><button type="button" id="toast-back">${h}Hに戻る</button></div>`;
+}
+
+function showToast(hole, state) {
+  if (_notified.get(hole) === state) return;
+  _notified.set(hole, state);
+  if (_toastTimer) { clearTimeout(_toastTimer); _toastTimer = null; }
+  _toast = { hole, state };
+  _toastTimer = setTimeout(() => {
+    _toast = null;
+    _toastTimer = null;
+    document.querySelector('#hole-toast')?.remove();
+  }, TOAST_MS);
+}
+
+function clearToast() {
+  if (_toastTimer) { clearTimeout(_toastTimer); _toastTimer = null; }
+  _toast = null;
+  document.querySelector('#hole-toast')?.remove();
+}
 
 // 画面遷移時にモーダル状態を持ち越さない（開いたまま別タブへ行って戻ると残るのを防ぐ）
 export function resetHoleModal() { modalOpen = null; }
@@ -277,7 +314,8 @@ export function renderHole(root) {
   ${frontComplete ? '<p id="half-share-msg" class="hint"></p>' : ''}
   ${modalOpen === 'score' ? buildScoreModal(s) : ''}
   ${modalOpen === 'tomo' && tomo ? buildTomoModal(s, tomo) : ''}
-  ${modalOpen === 'holes' ? buildHolePickerModal(s) : ''}`;
+  ${modalOpen === 'holes' ? buildHolePickerModal(s) : ''}
+  ${toastHtml()}`;
 
   root.innerHTML = html;
   bindHoleEvents(root);
@@ -492,20 +530,29 @@ function bindHoleEvents(root) {
     });
   });
 
-  // ホール移動（左右ボタンのみ）。移動は保存だけして、確定はしない。
+  // ホール移動の一本化（v0.7.58）。移動は保存だけして、確定はしない。
+  // 離れるホールの完了状態を記録し、未完了なら移動先でトーストを出す（ブロックしない）。
   // 先にホール番号を境界内に収めて state へ反映してから保存する（保存後に変えると、
   // 直後にアプリが落ちたとき移動が保存されない。処理中はボタンを無効化して連打を防ぐ）。
   const prev = root.querySelector('#hole-prev');
   const next = root.querySelector('#hole-next');
-  const moveHole = async delta => {
-    const target = clamp(s.currentHole + delta, 1, 18);
-    if (target === s.currentHole) return;
+  const leaveHole = async target => {
+    target = clamp(target, 1, 18);
+    if (target === s.currentHole) { if (modalOpen) { modalOpen = null; renderHole(root); } return; }
+    const left = s.currentHole - 1;
+    const leftState = holeOutState(s, left);
+    if (leftState === 'holed') _notified.delete(left);
+    // 移動するたびに古いトーストは消す（次のホールに前の通知が残らないように）
+    clearToast();
     if (prev) prev.disabled = true;
     if (next) next.disabled = true;
+    modalOpen = null;
     s.currentHole = target;
     await saveNow().catch(() => {});
+    if (leftState === 'none' || leftState === 'open') showToast(left, leftState);
     renderHole(root);
   };
+  const moveHole = delta => leaveHole(s.currentHole + delta);
   if (prev) prev.addEventListener('click', () => moveHole(-1));
   if (next) next.addEventListener('click', () => moveHole(1));
 
@@ -522,9 +569,21 @@ function bindHoleEvents(root) {
   if (memo) memo.addEventListener('input', () => { s.holeMemos[i] = memo.value; scheduleSave(); });
 
   // 確定はこのボタンだけ（世代退避＋クラウド下書き）。処理中の連打は無効化する。
+  // ホール毎ガード（v0.7.58）：未完了のホールは confirm で聞く。Cancel なら何もしない
+  // （世代退避・下書き保存・ホール送りを行わない）。ガードは無効化より先に行うため、
+  // Cancel した場合はボタンの再有効化は不要。
   const confirmBtn = root.querySelector('#hole-confirm');
   if (confirmBtn) confirmBtn.addEventListener('click', async () => {
     if (confirmBtn.disabled) return;
+    const st = holeOutState(s, i);
+    if (st !== 'holed') {
+      const msg = st === 'none'
+        ? `${i + 1}Hはまだショットがありません。このまま確定しますか？`
+        : `${i + 1}Hはパットが未入力です（現在${s.scores[i] || 0}打）。このまま確定して次へ進みますか？`;
+      if (!confirm(msg)) return;
+    }
+    // 確定して次ホールへ進むため、表示中のトーストは消す
+    clearToast();
     confirmBtn.disabled = true;
     // 未保存の編集を先に current へ書き切ってから世代退避する（prev が「確定直前の状態」と一致するように）
     await saveNow().catch(() => {});
@@ -561,12 +620,19 @@ function bindHoleEvents(root) {
   const holeTitle = root.querySelector('#hole-title');
   if (holeTitle) holeTitle.addEventListener('click', () => { modalOpen = 'holes'; renderHole(root); });
   root.querySelectorAll('[data-hole]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      modalOpen = null;
-      s.currentHole = Number(btn.dataset.hole);
-      await saveNow().catch(() => {});
-      renderHole(root);
-    });
+    btn.addEventListener('click', () => leaveHole(Number(btn.dataset.hole)));
+  });
+
+  // 移動時通知トーストの「戻る」ボタン：離れた未完了ホールへ直接戻る。
+  // leaveHole は通らない（戻って直しに来た操作のため）。通知フラグはリセットしない。
+  const toastBack = root.querySelector('#toast-back');
+  if (toastBack) toastBack.addEventListener('click', () => {
+    const hole = _toast ? _toast.hole : null;
+    clearToast();
+    if (hole == null) return;
+    s.currentHole = hole + 1;
+    saveNow().catch(() => {});
+    renderHole(root);
   });
 
   // 詳細モーダル（下部のボタンから開く。見切れる位置でよい）
