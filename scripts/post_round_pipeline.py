@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
 """MyGolf ラウンド後ワンストップ実行パイプライン（v0.7.61 Phase 3）
 
-以下の4ステップを1コマンドで順次実行する：
+以下の5ステップを1コマンドで順次実行する：
   Step 1: ペイロード作成（build_payloads.py --date）
   Step 2: Garmin 飛距離データの GAS 投入（send_shot_distances.py --date）
-  Step 3: スコアブック HTML 生成＆Drive 納品（make_scorebook.py）
-  Step 4: 集計スプレッドシート「ゴルフ ラウンド記録」更新（build_sheet.py）
+  Step 3: スコアブック HTML 生成（make_scorebook.py）
+  Step 4: スコアブックの Drive「Golf」フォルダへの納品（upload_scorebook.py --date）
+  Step 5: 集計スプレッドシート「ゴルフ ラウンド記録」更新（build_sheet.py）
 
 特徴：
   - Preflight 事前検証（対象日の必要スクリプト・入力ファイル確認。欠損時は開始前に停止）
   - フェイルファスト（いずれかのステップが非0終了した時点で後続を自動停止）
-  - 冪等性前提の途中再開（--from-step 1..4 / --skip-payloads / --skip-dist / --skip-book / --skip-sheet）
+  - 冪等性前提の途中再開（--from-step 1..5 / --skip-payloads / --skip-dist / --skip-book / --skip-upload / --skip-sheet）
   - --dry-run によるコマンド・パス事前確認
-  - --test による通しテスト（Step 2 は --dry-run、Step 3 は ScoreBook_TEST.html へ出力し納品物を上書きしない、Step 4 はスキップ）
+  - --test による通しテスト（Step 2 は --dry-run、Step 3 は ScoreBook_TEST.html へ出力し納品物を上書きしない、Step 4 はテストファイルを --dry-run で確認、Step 5 はスキップ）
   - ログ出力（logs/post_round_<YYYY-MM-DD>.log、テスト時は logs/post_round_<YYYY-MM-DD>_test.log）
 """
 
@@ -32,7 +33,7 @@ DEFAULT_WORKSPACE = Path(os.environ.get("MYGOLF_WORKSPACE", str(Path.home() / "w
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        description="MyGolf ラウンド後処理（ペイロード作成 → 飛距離投入 → スコアブック生成 → 集計シート更新）をワンストップ実行します。"
+        description="MyGolf ラウンド後処理（ペイロード作成 → 飛距離投入 → スコアブック生成 → Drive納品 → 集計シート更新）をワンストップ実行します。"
     )
     p.add_argument("--date", required=True, help="対象ラウンド日（YYYY-MM-DD）")
     p.add_argument("--workspace", default=str(DEFAULT_WORKSPACE), help="基準ワークスペース（既定: ~/workspace）")
@@ -40,14 +41,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--payloads-script", default="", help="build_payloads.py のパス上書き")
     p.add_argument("--dist-script", default="", help="send_shot_distances.py のパス上書き")
     p.add_argument("--book-script", default="", help="make_scorebook.py のパス上書き")
+    p.add_argument("--upload-script", default="", help="upload_scorebook.py のパス上書き")
     p.add_argument("--sheet-script", default="", help="build_sheet.py のパス上書き")
-    p.add_argument("--from-step", type=int, choices=[1, 2, 3, 4], default=1, help="開始ステップ（1:ペイロード作成 2:飛距離投入 3:スコアブック 4:集計シート）")
+    p.add_argument("--from-step", type=int, choices=[1, 2, 3, 4, 5], default=1, help="開始ステップ（1:ペイロード作成 2:飛距離投入 3:スコアブック 4:Drive納品 5:集計シート）")
     p.add_argument("--skip-payloads", action="store_true", help="Step 1（ペイロード作成）をスキップ")
     p.add_argument("--skip-dist", action="store_true", help="Step 2（飛距離投入）をスキップ")
     p.add_argument("--skip-book", action="store_true", help="Step 3（スコアブック生成）をスキップ")
-    p.add_argument("--skip-sheet", action="store_true", help="Step 4（集計シート更新）をスキップ")
+    p.add_argument("--skip-upload", action="store_true", help="Step 4（Drive納品）をスキップ")
+    p.add_argument("--skip-sheet", action="store_true", help="Step 5（集計シート更新）をスキップ")
     p.add_argument("--dry-run", action="store_true", help="実行せず検証と予定コマンド表示のみ行う")
-    p.add_argument("--test", action="store_true", help="テストモードで実行する（Step 2 は --dry-run、Step 3 は ScoreBook_TEST.html へ出力し納品物を上書きしない、Step 4 はスキップ。ログは post_round_<日付>_test.log）")
+    p.add_argument("--test", action="store_true", help="テストモードで実行する（Step 2 は --dry-run、Step 3 は ScoreBook_TEST.html へ出力し納品物を上書きしない、Step 4 はテストファイルを --dry-run で確認、Step 5 はスキップ。ログは post_round_<日付>_test.log）")
     p.add_argument("--log-dir", default="", help="ログ保存先ディレクトリ（既定: <workspace>/mygolf/logs）")
     return p.parse_args(argv)
 
@@ -59,6 +62,8 @@ def resolve_paths(args: argparse.Namespace) -> dict[str, Path]:
     dist_script = Path(args.dist_script).expanduser() if args.dist_script else ws / "mygolf" / "shot-distances" / "send_shot_distances.py"
     book_dir = ws / "garmin-review" / date_str
     book_script = Path(args.book_script).expanduser() if args.book_script else book_dir / "make_scorebook.py"
+    # upload_scorebook.py はパイプラインと同じリポジトリ内（scripts/）にある
+    upload_script = Path(args.upload_script).expanduser() if args.upload_script else Path(__file__).resolve().parent / "upload_scorebook.py"
     sheet_script = Path(args.sheet_script).expanduser() if args.sheet_script else ws / "goruhu-rounds-sync" / "build_sheet.py"
     gas_url_file = ws / "mygolf" / "GAS_URL.txt"
     log_dir = Path(args.log_dir).expanduser() if args.log_dir else ws / "mygolf" / "logs"
@@ -68,6 +73,7 @@ def resolve_paths(args: argparse.Namespace) -> dict[str, Path]:
         "dist_script": dist_script,
         "book_dir": book_dir,
         "book_script": book_script,
+        "upload_script": upload_script,
         "sheet_script": sheet_script,
         "gas_url_file": gas_url_file,
         "log_dir": log_dir,
@@ -76,7 +82,8 @@ def resolve_paths(args: argparse.Namespace) -> dict[str, Path]:
 
 def build_plan(args: argparse.Namespace, paths: dict[str, Path]) -> list[dict]:
     # --test: Step 2 は --dry-run（GAS へ送らない）、Step 3 はテスト用出力先へ
-    # （納品物を上書きしない）、Step 4 はスキップ（build_sheet.py に --dry-run がないため）
+    # （納品物を上書きしない）、Step 4 はテストファイルを --dry-run で確認
+    # （アップロードしない）、Step 5 はスキップ（build_sheet.py に --dry-run がないため）
     test_outpath = str(paths["book_dir"] / "ScoreBook_TEST.html")
     dist_cmd = [args.python, str(paths["dist_script"]), "--date", args.date]
     if args.test:
@@ -84,6 +91,9 @@ def build_plan(args: argparse.Namespace, paths: dict[str, Path]) -> list[dict]:
     book_cmd = [args.python, str(paths["book_script"])]
     if args.test:
         book_cmd.append(test_outpath)
+    upload_cmd = [args.python, str(paths["upload_script"]), "--date", args.date]
+    if args.test:
+        upload_cmd = [args.python, str(paths["upload_script"]), "--file", test_outpath, "--dry-run"]
     steps = [
         {
             "no": 1,
@@ -107,7 +117,7 @@ def build_plan(args: argparse.Namespace, paths: dict[str, Path]) -> list[dict]:
         },
         {
             "no": 3,
-            "name": "スコアブック生成・Drive納品 (make_scorebook.py)",
+            "name": "スコアブック生成 (make_scorebook.py)",
             "enabled": args.from_step <= 3 and not args.skip_book,
             "script": paths["book_script"],
             "cwd": paths["book_script"].parent,
@@ -116,8 +126,17 @@ def build_plan(args: argparse.Namespace, paths: dict[str, Path]) -> list[dict]:
         },
         {
             "no": 4,
+            "name": "Drive納品 (upload_scorebook.py)",
+            "enabled": args.from_step <= 4 and not args.skip_upload,
+            "script": paths["upload_script"],
+            "cwd": paths["upload_script"].parent,
+            "cmd": upload_cmd,
+            "required_files": [paths["upload_script"]],
+        },
+        {
+            "no": 5,
             "name": "集計スプレッドシート更新 (build_sheet.py)",
-            "enabled": args.from_step <= 4 and not args.skip_sheet and not args.test,
+            "enabled": args.from_step <= 5 and not args.skip_sheet and not args.test,
             "script": paths["sheet_script"],
             "cwd": paths["sheet_script"].parent,
             "cmd": [args.python, str(paths["sheet_script"])],
@@ -156,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"=== MyGolf Post-Round Pipeline ({args.date}) ===")
     if args.test:
-        print("  *** TEST MODE: Step 2 は --dry-run、Step 3 は ScoreBook_TEST.html へ出力、Step 4 はスキップ ***")
+        print("  *** TEST MODE: Step 2 は --dry-run、Step 3 は ScoreBook_TEST.html へ出力、Step 4 はテストファイルを --dry-run で確認、Step 5 はスキップ ***")
     for st in steps:
         mark = "RUN " if st["enabled"] else "SKIP"
         print(f"  [{mark}] Step {st['no']}: {st['name']}")
