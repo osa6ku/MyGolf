@@ -141,7 +141,15 @@ async function renderHome() {
       `<span class="home-mini-score">タップしてラウンド設定へ ›</span></button></div>`;
     slot.querySelector('#next-round-btn').addEventListener('click', async () => {
       const root = $('#screen-setup');
-      await renderSetup(root, ev);
+      // v0.7.69：タップ時に次のラウンドを再取得する。ホーム描画時が GAS デプロイ前で
+      // 古い ev（partners なし）だった場合でも、タップ時点の最新データで同伴者が入る。
+      // 再取得に失敗した場合は描画時の ev で従来どおり遷移する（ネットワーク不良時でも設定画面へ行ける）。
+      let latest = ev;
+      try {
+        const fresh = await fetchNextGolfEvent();
+        if (fresh) latest = fresh;
+      } catch (e) { /* フォールバック：描画時の ev を使う */ }
+      await renderSetup(root, latest);
       show('setup');
     });
   })();
