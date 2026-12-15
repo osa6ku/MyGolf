@@ -126,9 +126,18 @@ async function renderHome() {
     if (!ev) return;
     const md = String(ev.date || '');
     const dateText = md.length >= 10 ? `${Number(md.slice(5, 7))}/${Number(md.slice(8, 10))}` : md;
+    // 同伴者の提案（v0.7.68）：confirmed／fixed の名前を並べ、人数が分かれば未定分を添える
+    const partnerNames = [...new Set((Array.isArray(ev.partners) ? ev.partners : [])
+      .filter(p => p && (p.confidence === 'confirmed' || p.confidence === 'fixed') && p.name)
+      .map(p => String(p.name).replace(/\s+/g, '')))];
+    const restCount = ev.player_count ? ev.player_count - 1 - partnerNames.length : 0;
+    const partnersLine = partnerNames.length
+      ? `<span class="home-mini-score">同伴者：${esc(partnerNames.join('・'))}${restCount > 0 ? ` ほか${restCount}名未定` : ''}</span>`
+      : '';
     slot.innerHTML = `<div class="card"><button type="button" class="home-mini" id="next-round-btn">` +
       `<span class="home-mini-date">⛳ 次回のラウンド ${esc(dateText)}${ev.start_time ? ` ${esc(ev.start_time)}スタート` : ''}</span>` +
       `<span class="home-mini-course">${esc(ev.course || '')}</span>` +
+      partnersLine +
       `<span class="home-mini-score">タップしてラウンド設定へ ›</span></button></div>`;
     slot.querySelector('#next-round-btn').addEventListener('click', async () => {
       const root = $('#screen-setup');

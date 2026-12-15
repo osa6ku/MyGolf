@@ -2,7 +2,7 @@
 // v0.3: トモダチの使用オプションは廃止。2人以上なら開始時に自動でゲームを作る（トモダチ計算は4人のみ、ニアピン記録は2人以上）。打順はトモダチと無関係に常時設定する。
 import { searchCourses, getMembers, getPlayedCourses, addCustomCourse } from './master.js';
 import { newRoundState, setState, getState, clearCurrent, saveNow, overwritePrevGeneration, summarize } from './state.js';
-import { fetchDraft, saveDraft, fetchRounds } from './sync.js';
+import { fetchDraft, saveDraft } from './sync.js';
 import { newGame, shuffleOrder } from './game.js';
 import { WEATHERS, WINDS } from './config.js';
 
@@ -85,7 +85,7 @@ export async function renderSetup(root, preset) {
   slotsRoot.querySelectorAll('.partner-new').forEach(inp => {
     inp.addEventListener('input', () => refreshOrder(root));
   });
-  wirePartnerChips(slotsRoot, root, members);
+  wirePartnerChips(slotsRoot, root, members, preset);
 
   // --- 打順（常時表示） ---
   root.querySelector('#order-list').dataset.order = JSON.stringify(playerNames(root));
@@ -153,7 +153,9 @@ export async function renderSetup(root, preset) {
 }
 
 // 「次回のラウンド」カードからの遷移用（v0.7.66）：コース・日付・スタート時間を
-// ラウンド設定画面へ反映する。天候・風・同伴者は空欄のままにする。
+// ラウンド設定画面へ反映する。同伴者は v0.7.68 で分かる範囲で入力する
+// （confirmed／fixed をスロットへ自動入力。分からない分は空欄のまま）。
+// 天候・風は空欄のままにする。
 // 進行中のラウンドがあるとき（現在の設定画面）は何もしない（進行中の設定を上書きしない）。
 // 戻り値：反映したかどうか。
 export async function applySetupPreset(root, ev) {
@@ -185,6 +187,52 @@ export async function applySetupPreset(root, ev) {
       hint.id = 'preset-start-hint';
       hint.textContent = `スタート ${ev.start_time}（ティー選択の参考）`;
       cond.appendChild(hint);
+    }
+  }
+  // 同伴者（v0.7.68）：confirmed／fixed を空きスロットへ自動入力する。
+  // 入力方法は既存のチップと同じ手順（メンバー一覧にあればプルダウン、
+  // なければ「＋新規」経由）。重複なし、3スロットまで。入力後は打順を更新する。
+  const autoNames = (Array.isArray(ev.partners) ? ev.partners : [])
+    .filter(p => p && (p.confidence === 'confirmed' || p.confidence === 'fixed') && p.name)
+    .map(p => String(p.name).replace(/\s+/g, ''));
+  let filledCount = 0;
+  if (autoNames.length) {
+    const selects = [...root.querySelectorAll('.partner-select')];
+    const known = new Set(selects.flatMap(sel => [...sel.options].map(o => o.value)).filter(v => v && v !== '+新規'));
+    const filled = new Set();
+    for (const name of autoNames) {
+      if (!name || filled.has(name)) continue;
+      const target = selects.find(sel => sel.value === '');
+      if (!target) break;
+      filled.add(name);
+      filledCount = filled.size;
+      if (known.has(name)) {
+        target.value = name;
+      } else {
+        target.value = '+新規';
+        const input = root.querySelector(`.partner-new[data-slot="${target.dataset.slot}"]`);
+        if (input) { input.style.display = ''; input.value = name; }
+      }
+      target.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    refreshOrder(root);
+  }
+  // 同伴者欄の下にヒントを1行出す（分かる範囲で組み立てる）
+  const hintParts = [];
+  if (ev.booker) hintParts.push(`予約者：${String(ev.booker).replace(/\s+/g, '')}（GORAメール）`);
+  if (ev.player_count) {
+    const rest = ev.player_count - 1 - filledCount; // 本人＋自動入力分を除いた残り
+    hintParts.push(`${ev.player_count}名（あと${Math.max(rest, 0)}名）`);
+  }
+  if (!ev.booker && ev.group && filledCount) hintParts.push(`${ev.group}の固定メンバーを入力しました`);
+  if (hintParts.length) {
+    const slotsRoot = root.querySelector('#partner-slots');
+    if (slotsRoot && !root.querySelector('#preset-partner-hint')) {
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.id = 'preset-partner-hint';
+      hint.textContent = hintParts.join('／');
+      slotsRoot.after(hint);
     }
   }
   return true;
@@ -311,27 +359,20 @@ export function collectPartners(root) {
   return names;
 }
 
-// --- 同伴者提案チップ（v0.7.57 Phase 2）：直近ラウンドのメンバーをチップで出し、
-// タップで先頭の空きスロットへ入れる。取得は非同期で、失敗時はチップ欄を表示しない。
-async function wirePartnerChips(slotsRoot, root, members) {
+// --- 同伴者提案チップ（v0.7.68）：プリセットの候補（candidate）だけをチップで出し、
+// タップで先頭の空きスロットへ入れる。前回ラウンドのメンバーチップは廃止した。
+// プリセットがない画面（現在の設定）ではチップを出さない。
+// 候補は決め打ちのグループ辞書の名前（メンバー一覧にあるものだけ）。
+async function wirePartnerChips(slotsRoot, root, members, preset) {
   const box = root.querySelector('#partner-chips');
   if (!box) return;
-  let names = [];
-  let label = '';
-  try {
-    const rounds = await fetchRounds();
-    const latest = (rounds || [])[0];
-    const memberNames = new Set(members.map(m => m.name));
-    names = ((latest && latest.partners) || [])
-      .map(p => p.name)
-      .filter(n => n && memberNames.has(n) && n !== '桑木修');
-    names = [...new Set(names)].slice(0, 3);
-    const d = String((latest && latest.date) || '');
-    const md = d.length >= 10 ? d.slice(5).replace('-', '/') : d;
-    label = `前回のメンバー（${md} ${latest ? latest.course_name || '' : ''}）：`;
-  } catch (_) { /* 取得失敗時はチップなし */ }
-  if (!box.isConnected) return;
+  const memberNames = new Set((members || []).map(m => m.name));
+  const names = [...new Set((preset && Array.isArray(preset.partners) ? preset.partners : [])
+    .filter(p => p && p.confidence === 'candidate' && p.name)
+    .map(p => String(p.name).replace(/\s+/g, ''))
+    .filter(n => n && memberNames.has(n)))].slice(0, 3);
   if (!names.length) return;
+  const label = preset.group ? `${preset.group}の候補：` : '候補：';
   const render = () => {
     const selected = new Set();
     slotsRoot.querySelectorAll('.partner-select').forEach(sel => {
