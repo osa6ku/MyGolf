@@ -86,8 +86,15 @@ export async function fetchDraft() {
 }
 
 // --- 確定保存の保留キュー ---
+// 保留には2種類ある：saveRound（確定保存そのもの）と appendBook（累積PDFへの
+// 1ページ追加）。どちらも同じ pending ストアに入れ、ホームの保留カードから
+// まとめて再送する（v0.7.66）。
 export async function queuePending(record) {
   await put('pending', record);
+}
+
+export async function queueAppendBook(job) {
+  await put('pending', { kind: 'appendBook', ...job });
 }
 
 export async function pendingList() {
@@ -99,11 +106,22 @@ export async function flushPending() {
   const results = [];
   for (const rec of items) {
     try {
-      const data = await call('saveRound', { round: rec });
-      await del('pending', rec.round_id);
-      results.push({ round_id: rec.round_id, ok: true, duplicate: !!data.duplicate });
+      if (rec.kind === 'appendBook') {
+        const data = await appendBookPage({
+          round_id: rec.round_id,
+          date: rec.date,
+          course_name: rec.course_name,
+          ...(rec.pageFileId ? { pageFileId: rec.pageFileId } : { pageBase64: rec.pageBase64 }),
+        });
+        await del('pending', rec.round_id);
+        results.push({ round_id: rec.round_id, kind: 'appendBook', ok: true, duplicate: !!data.duplicate });
+      } else {
+        const data = await call('saveRound', { round: rec });
+        await del('pending', rec.round_id);
+        results.push({ round_id: rec.round_id, kind: 'saveRound', ok: true, duplicate: !!data.duplicate });
+      }
     } catch (err) {
-      results.push({ round_id: rec.round_id, ok: false, error: String(err && err.message || err) });
+      results.push({ round_id: rec.round_id, kind: rec.kind || 'saveRound', ok: false, error: String(err && err.message || err) });
     }
   }
   return results;
@@ -115,15 +133,31 @@ export async function saveRoundNow(record) {
 
 // --- スコアブック / 共有画像（大きな base64 を運ぶため長タイムアウト） ---
 // v0.7.6: 弱電波（コースの4G）で "Failed to fetch" になった実績を受け、リトライを付ける。
-// saveScorebookPDF は結合済みPDFの全量上書きなので、同じ payload の再送は安全。
 export async function fetchScoreBook() {
   return call('getScoreBook', null, 'GET', 3, 120000);
 }
 
-export async function saveScorebookPdf(payload) {
-  // 181ページの累積PDF（約4MB）のGAS保存は3分を超えることがある
-  // （2026-12-14、3分タイムアウトで作り直しが失敗）。GAS上限6分に収まる5分にする。
-  return call('saveScorebookPDF', payload, 'POST', 2, 300000);
+// 累積PDFへの1ページ追加を GAS へ依頼する（v0.7.66）。GAS はページをキューへ入れ、
+// 時間トリガーで結合する。応答は {queued:true, pageUrl, pageFileId}。
+export async function appendBookPage(payload) {
+  return call('appendBookPage', payload, 'POST', 2, 120000);
+}
+
+// 1ページPDFの単独保存（結合失敗時の逃げ道。v0.7.66）。
+export async function saveBookPage(payload) {
+  return call('saveBookPage', payload, 'POST', 2, 120000);
+}
+
+// 累積PDFへの追加ジョブの状態（v0.7.66）。{exists, status, pdfUrl, pages}。
+export async function fetchBookAppendStatus(roundId) {
+  const data = await call('getBookAppendStatus', null, 'GET', 2, 10000, { round_id: roundId });
+  return data;
+}
+
+// 次のゴルフ行事（v0.7.66）。{event: null | {date, course, start_time, title, location}}。
+export async function fetchNextGolfEvent() {
+  const data = await call('getNextGolfEvent', null, 'GET', 2);
+  return data.event || null;
 }
 
 export async function saveShareImage(payload) {

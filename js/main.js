@@ -2,15 +2,15 @@
 import { openDb, getMeta, setMeta } from './db.js';
 import { APP_VERSION } from './config.js';
 import { getState, setState, loadCurrent, saveNow, scheduleSave, totals, toRoundRecord, clearCurrent, summarize, materializePartnerPars, holeOutState } from './state.js';
-import { gasUrl, setGasUrl, pendingList, flushPending, queuePending, saveRoundNow, fetchScoreBook, saveScorebookPdf, saveShareImage, fetchRounds, fetchRound } from './sync.js';
+import { gasUrl, setGasUrl, pendingList, flushPending, queuePending, queueAppendBook, saveRoundNow, appendBookPage, saveBookPage, saveShareImage, fetchRounds, fetchNextGolfEvent, fetchBookAppendStatus } from './sync.js';
 import { syncMaster, masterCount, getMembers, getPlayedCourses } from './master.js';
 import { renderSetup, setSetupStartHandler } from './ui-setup.js';
 import { renderHole, setHoleNavHandler, resetHoleModal } from './ui-hole.js';
 import { calcTomodachi } from './game.js';
 import { renderRestore, setRestoreHandler } from './ui-restore.js';
 import { exportRoundJson } from './export.js';
-import { generateArtifacts, tomoFromCalc, rebuildScoreBook } from './book.js';
-import { renderReview, goReviewTab, setReviewShowHandler, openCumulativePdf } from './review.js';
+import { generateArtifacts, tomoFromCalc } from './book.js';
+import { renderReview, goReviewTab, setReviewShowHandler } from './review.js';
 import { CHANGELOG } from './changelog.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -31,20 +31,18 @@ function show(screen) {
 
 async function renderHome() {
   const s = getState();
-  const [lastLocal, lastDraft, pending, mc, artifactJob, pdfUrlInit] = await Promise.all([
+  const [lastLocal, lastDraft, pending, mc, artifactJob] = await Promise.all([
     getMeta('lastLocalSave', ''),
     getMeta('lastDraftSave', ''),
     pendingList(),
     masterCount(),
     getMeta('pendingArtifact', null),
-    getMeta('scorebookPdfUrl', ''),
   ]);
-  let pdfUrl = pdfUrlInit;
   const sum = s ? summarize(s) : null;
   $('#home-body').innerHTML = `
     ${pending.length ? `<div class="card warn-card">
-      <h3>⚠️ 確定保存の保留が ${pending.length} 件あります</h3>
-      <p>電波の良い場所で送信してください。</p>
+      <h3>⚠️ 保留が ${pending.length} 件あります</h3>
+      <p>確定保存・累積PDF追加の送信待ちです。電波の良い場所で送信してください。</p>
       <button type="button" class="primary" id="flush-btn">保留を送信する</button>
     </div>` : ''}
     ${sum ? `<div class="card resume">
@@ -64,16 +62,13 @@ async function renderHome() {
       <button type="button" class="primary big" id="new-btn">新規ラウンド</button>
       <div id="home-mini-slot"></div>
       <h3 class="home-section">記録・振り返り</h3>
-      <div class="home-grid">
+      <div class="home-list">
         <button type="button" id="books-btn">📖 スコアブック</button>
-        <button type="button" id="book-pdf-btn">📄 累積PDF</button>
         <button type="button" id="history-btn">🗂 過去のスコア</button>
         <button type="button" id="records-btn">📊 ラウンド記録</button>
       </div>
-      <p id="book-pdf-msg"></p>
-      <div id="book-pdf-links"></div>
-      <p><button type="button" id="book-rebuild-btn">📚 累積PDFを作り直す</button></p>
     </div>
+    <div id="next-round-slot"></div>
     <p class="home-foot">ローカル保存: ${esc(lastLocal || '—')} / クラウド: ${esc(lastDraft || '—')} / マスタ: ${mc} 件</p>`;
   const resume = $('#resume-btn');
   if (resume) resume.addEventListener('click', () => show('hole'));
@@ -101,34 +96,6 @@ async function renderHome() {
   $('#books-btn').addEventListener('click', () => goReviewTab('books'));
   $('#history-btn').addEventListener('click', () => goReviewTab('history'));
   $('#records-btn').addEventListener('click', () => goReviewTab('records'));
-  const bookPdfBtn = $('#book-pdf-btn');
-  if (bookPdfBtn) bookPdfBtn.addEventListener('click', () => openCumulativePdf({
-    msgEl: $('#book-pdf-msg'), linksEl: $('#book-pdf-links'), btnEl: bookPdfBtn,
-  }));
-  const rebuildBtn = $('#book-rebuild-btn');
-  if (rebuildBtn) rebuildBtn.addEventListener('click', async () => {
-    if (rebuildBtn.disabled) return;
-    if (!confirm('累積PDFを作り直します。全ラウンドのページをデータから再生成し、1つのPDFに再構成します。マイスコア時代のページも MyGolf 形式になります。トモダチは再現されません。数分かかることがあります。実行しますか？')) return;
-    rebuildBtn.disabled = true;
-    const msg = $('#book-pdf-msg');
-    try {
-      const res = await rebuildScoreBook(
-        { fetchRounds, fetchRound, fetchScoreBook, saveScorebookPdf },
-        { calcTomodachi },
-        t => { if (msg) msg.textContent = t; });
-      if (res.pdfUrl) {
-        pdfUrl = res.pdfUrl;
-        await setMeta('scorebookPdfUrl', res.pdfUrl);
-        const linksEl = $('#book-pdf-links');
-        if (linksEl) linksEl.innerHTML = `<p><a class="btn-link" href="${esc(res.pdfUrl)}" target="_blank" rel="noopener">📄 累積PDFを開く</a></p>`;
-      }
-      if (msg) msg.textContent = `作り直しが完了しました（全${res.pages}ページを再生成しました）。`;
-    } catch (e) {
-      if (msg) msg.textContent = `作り直しに失敗しました：${e.message || e}`;
-    } finally {
-      rebuildBtn.disabled = false;
-    }
-  });
   // 直近ラウンドのミニカード（v0.7.50 Phase 1）。fetchRounds は renderHome の
   // Promise.all には含めない（失敗がホーム全体の描画を止めないようにするため）。
   // 取得失敗・0件時はいずれも表示しない（ホームの描画を壊さない）。
@@ -140,6 +107,7 @@ async function renderHome() {
       const r = (rounds || [])[0];
       if (!r) return;
       slot.innerHTML = `<button type="button" class="home-mini" id="home-mini-btn">` +
+        `<span class="home-mini-label">前回のラウンド</span>` +
         `<span class="home-mini-date">📅 ${esc(r.date || '')}</span>` +
         `<span class="home-mini-course">${esc(r.course_name || '')}</span>` +
         `<span class="home-mini-score">${r.score != null ? r.score : '—'}（パット ${r.putts != null ? r.putts : '—'}） ›</span></button>`;
@@ -147,12 +115,34 @@ async function renderHome() {
         goReviewTab('history', { roundId: r.round_id }));
     } catch (e) { /* ミニカード無しでホームを表示する */ }
   })();
+  // 「次回のラウンド」カード（v0.7.66）。カレンダーから次のゴルフ行事を1件表示する。
+  // 取得失敗・予定なしのときはカードを出さない。タップでラウンド設定画面へ遷移し、
+  // コース・日付・スタート時間を入力まで実施する（applySetupPreset）。
+  (async () => {
+    const slot = document.querySelector('#next-round-slot');
+    if (!slot) return;
+    let ev = null;
+    try { ev = await fetchNextGolfEvent(); } catch (e) { /* カード無しでホームを表示する */ }
+    if (!ev) return;
+    const md = String(ev.date || '');
+    const dateText = md.length >= 10 ? `${Number(md.slice(5, 7))}/${Number(md.slice(8, 10))}` : md;
+    slot.innerHTML = `<div class="card"><button type="button" class="home-mini" id="next-round-btn">` +
+      `<span class="home-mini-date">⛳ 次回のラウンド ${esc(dateText)}${ev.start_time ? ` ${esc(ev.start_time)}スタート` : ''}</span>` +
+      `<span class="home-mini-course">${esc(ev.course || '')}</span>` +
+      `<span class="home-mini-score">タップしてラウンド設定へ ›</span></button></div>`;
+    slot.querySelector('#next-round-btn').addEventListener('click', async () => {
+      const root = $('#screen-setup');
+      await renderSetup(root, ev);
+      show('setup');
+    });
+  })();
   const flush = $('#flush-btn');
   if (flush) flush.addEventListener('click', async () => {
     if (flush.disabled) return;
     flush.disabled = true;
     const results = await flushPending();
-    alert(results.map(r => `${r.round_id}: ${r.ok ? (r.duplicate ? '送信済み（重複なし）' : '送信完了') : '失敗 ' + (r.error || '')}`).join('\n') || '保留なし');
+    const label = r => (r.kind === 'appendBook' ? '累積PDF追加' : '確定保存');
+    alert(results.map(r => `${label(r)} ${r.round_id}: ${r.ok ? (r.duplicate ? '送信済み（重複なし）' : '送信完了') : '失敗 ' + (r.error || '')}`).join('\n') || '保留なし');
     renderHome();
   });
 }
@@ -166,15 +156,14 @@ async function runArtifacts(record, tomo, {
   errorSuffix = '',   // 終了画面のみ '（ホームからも再作成できます）'
   onError = 'keep',   // 'keep'（ホーム：pending を触らない）/ 'set-pending'（終了・保存完了）
   onSuccess = 'clear-if-same', // 'clear-always'（ホーム）/ 'clear-if-same'（終了・保存完了）
-  savePdfUrl = false, // 保存完了画面のみ true
+  pollAppend = false, // 保存完了画面のみ true：GAS 側の結合完了をポーリングする
 }) {
   const out = await generateArtifacts(record, tomo,
-    { fetchScoreBook, saveScorebookPdf, saveShareImage },
+    { appendBookPage, saveBookPage, saveShareImage },
     t => { if (statusEl) statusEl.textContent = t; });
-  // 保存完了画面のみ：PDFのURLはエラーがあっても保存する（従来の順序どおり。
-  // 設計書の疑似コードは else 内に書いてあったが、現行コードはエラー有無に関わらず
-  // bookUrl があれば保存するため、こちらを正とする）
-  if (savePdfUrl && out.bookUrl) await setMeta('scorebookPdfUrl', out.bookUrl);
+  // 追加の依頼に失敗して1ページだけ保存できた場合は、結合を保留キューへ入れる。
+  // ホームの保留カードから再試行できる（確定保存の保留と同じ仕組み）。
+  if (out.appendPending) await queueAppendBook(out.appendPending);
   if (out.errors.length) {
     // v0.7.6: 作成に失敗したら材料を残し、ホームから再作成できるようにする（弱電波対策）
     if (onError === 'set-pending') await setMeta('pendingArtifact', { record, tomo });
@@ -187,16 +176,54 @@ async function runArtifacts(record, tomo, {
     }
   }
   const links = [];
-  if (out.bookUrl) links.push(`<p><a class="btn-link" href="${esc(out.bookUrl)}" target="_blank" rel="noopener">📖 スコアブックPDF</a></p>`);
+  if (out.pageUrl) links.push(`<p><a class="btn-link" href="${esc(out.pageUrl)}" target="_blank" rel="noopener">📄 このラウンドの1ページPDF</a></p>`);
+  if (out.bookUrl) links.push(`<p><a class="btn-link" href="${esc(out.bookUrl)}" target="_blank" rel="noopener">📄 累積PDFを開く</a></p>`);
   if (out.shareUrl) links.push(`<p><a class="btn-link" href="${esc(out.shareUrl)}" target="_blank" rel="noopener">🖼 共有用スコアカード画像</a></p>`);
   if (linksEl) linksEl.innerHTML = links.join('');
   if (statusEl) {
     statusEl.textContent = out.errors.length
       ? `一部作成できませんでした：${out.errors.join(' / ')}${errorSuffix}`
-      : 'スコアブックと共有用画像を作成しました。' +
-        (out.warnings && out.warnings.length ? `（${out.warnings.join(' / ')}）` : '');
+      : out.appendQueued
+        ? 'スコアブックと共有用画像を作成しました。累積PDFへの追加を依頼しました（反映まで数分かかることがあります）。' +
+          (out.warnings && out.warnings.length ? `（${out.warnings.join(' / ')}）` : '')
+        : 'スコアブックと共有用画像を作成しました。' +
+          (out.warnings && out.warnings.length ? `（${out.warnings.join(' / ')}）` : '');
+  }
+  // 保存完了画面のみ：GAS 側の結合が終わるまでポーリングし、終わったら
+  // 累積PDFへのリンクを差し替えて表示する（最大3分）。
+  if (pollAppend && out.appendQueued && out.roundId) {
+    pollBookAppend(out.roundId, statusEl, linksEl);
   }
   return out;
+}
+
+// 累積PDFへの追加ジョブの完了をポーリングする（15秒間隔・最大12回）。
+// done になったら累積PDFへのリンクを出し、URLをキャッシュする。
+// 画面が変わったら（要素が DOM から外れたら）止める。
+async function pollBookAppend(roundId, statusEl, linksEl) {
+  for (let i = 0; i < 12; i++) {
+    await new Promise(r => setTimeout(r, 15000));
+    if (statusEl && !statusEl.isConnected) return;
+    let st = null;
+    try { st = await fetchBookAppendStatus(roundId); } catch (e) { /* 次の回で再試行する */ }
+    if (!st || !st.exists) continue;
+    if (st.status === 'done' && st.pdfUrl) {
+      await setMeta('scorebookPdfUrl', st.pdfUrl);
+      if (linksEl && linksEl.isConnected) {
+        linksEl.innerHTML += `<p><a class="btn-link" href="${esc(st.pdfUrl)}" target="_blank" rel="noopener">📄 累積PDFを開く</a></p>`;
+      }
+      if (statusEl && statusEl.isConnected) {
+        statusEl.textContent = `スコアブックと共有用画像を作成しました。累積PDFへ追加しました（全${st.pages}ページ）。`;
+      }
+      return;
+    }
+    if (st.status === 'failed') {
+      if (statusEl && statusEl.isConnected) {
+        statusEl.textContent += ' 累積PDFへの追加に失敗しました。ホームの保留から再試行できます。';
+      }
+      return;
+    }
+  }
 }
 
 function renderFinish() {
@@ -331,7 +358,7 @@ async function renderSaved(record, tomo, duplicate) {
     linksEl: $('#artifact-links'),
     onError: 'set-pending',
     onSuccess: 'clear-if-same',
-    savePdfUrl: true,
+    pollAppend: true,
   });
 }
 

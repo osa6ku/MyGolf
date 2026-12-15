@@ -13,7 +13,7 @@ let lastPreset = null;
 let onStart = () => {};
 export function setSetupStartHandler(fn) { onStart = fn; }
 
-export async function renderSetup(root) {
+export async function renderSetup(root, preset) {
   // 進行中のラウンドがあるときは、一からの新規設定ではなく「現在の設定」を出す
   const cur = getState();
   if (cur) { await renderCurrentSetup(root, cur); return; }
@@ -147,6 +147,47 @@ export async function renderSetup(root) {
     await saveNow();
     onStart();
   });
+
+  // 「次回のラウンド」カードからのプリセット（v0.7.66）
+  if (preset) await applySetupPreset(root, preset);
+}
+
+// 「次回のラウンド」カードからの遷移用（v0.7.66）：コース・日付・スタート時間を
+// ラウンド設定画面へ反映する。天候・風・同伴者は空欄のままにする。
+// 進行中のラウンドがあるとき（現在の設定画面）は何もしない（進行中の設定を上書きしない）。
+// 戻り値：反映したかどうか。
+export async function applySetupPreset(root, ev) {
+  if (!ev || getState()) return false;
+  const dateEl = root.querySelector('#f-date');
+  if (dateEl && ev.date) dateEl.value = ev.date;
+  const courseName = String(ev.course || '').trim();
+  if (courseName) {
+    const hits = await searchCourses(courseName);
+    // コース名の完全一致を優先する（略称・部分一致で別コースを掴まないため）
+    const hit = hits.find(c => c.name === courseName) || hits[0];
+    if (hit) {
+      await selectCourse(root, hit.course_id);
+    } else {
+      // マスタに無い場合は検索欄へコース名を入れた状態にする
+      const q = root.querySelector('#course-q');
+      if (q) {
+        q.value = courseName;
+        q.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+  }
+  // スタート時間はティー選択の参考として条件欄に表示する（ティーの自動選択はしない）
+  if (ev.start_time) {
+    const cond = dateEl ? dateEl.closest('section') : null;
+    if (cond && !cond.querySelector('#preset-start-hint')) {
+      const hint = document.createElement('p');
+      hint.className = 'hint';
+      hint.id = 'preset-start-hint';
+      hint.textContent = `スタート ${ev.start_time}（ティー選択の参考）`;
+      cond.appendChild(hint);
+    }
+  }
+  return true;
 }
 
 // 後半の候補：コースに組み合わせ表（half_pairs: [[前半,後半],...]）があればそれに従い、

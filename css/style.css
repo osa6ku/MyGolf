@@ -47,6 +47,11 @@ main { padding: 10px; max-width: 640px; margin: 0 auto; }
 .home-section { margin: 12px 0 6px; font-size: 13px; color: #57606a; }
 .home-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .home-grid button { width: 100%; padding: 14px 6px; font-size: 15px; }
+/* v0.7.66：「記録・振り返り」は縦並びにする（先頭は直近ラウンドのミニカード）。 */
+.home-list { display: flex; flex-direction: column; gap: 8px; }
+.home-list button { width: 100%; padding: 14px 6px; font-size: 15px; text-align: left; padding-left: 14px; }
+.review-pdf-line { margin: 0 0 10px; }
+.review-pdf-line .btn-link { margin: 0; }
 .home-foot { font-size: 12px; color: #57606a; text-align: center; margin: 2px 0 0; }
 .hint { font-size: 12px; color: #57606a; }
 .warn { color: #b35900; font-size: 13px; }
@@ -277,6 +282,7 @@ table.scorecard tr.sc-par td { color: #57606a; background: #fafafa; }
 .hist-filters select { flex: 1; min-width: 0; width: auto; margin: 0; font-size: 14px; padding: 6px; }
 /* ホームの直近ラウンドミニカード */
 .home-mini { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid #d8e4da; border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; cursor: pointer; }
+.home-mini .home-mini-label { display: block; font-size: 12px; font-weight: 700; color: #1d4a38; }
 .home-mini .home-mini-date { display: block; font-size: 12px; font-weight: 700; color: #1d4a38; }
 .home-mini .home-mini-course { display: block; font-size: 15px; font-weight: 700; margin: 2px 0; }
 .home-mini .home-mini-score { display: block; font-size: 13px; color: #57606a; }

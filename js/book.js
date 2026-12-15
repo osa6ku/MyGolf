@@ -95,10 +95,19 @@ export function buildBookData(record, tomo) {
     fw.push(fwSymbol((hj.fw || [])[i], (hj.pars || [])[i], shots.length ? (shots[0].res || '') : ''));
   }
 
+  // デバイス記録（v0.7.66）：getRound の device オブジェクト、無ければ平置きの項目を見る。
+  // 値が無い項目はチップを出さない（drawBookPage の deviceChips 参照）。
+  const device = (record.device && typeof record.device === 'object') ? record.device : {
+    distance_km: record.distance_km, hr_out: record.hr_out, hr_in: record.hr_in,
+    hr_max: record.hr_max, temp_am: record.temp_am, temp_pm: record.temp_pm,
+    hum_am: record.hum_am, hum_pm: record.hum_pm,
+  };
+
   const data = {
     date: record.date || '',
     courseName: record.course_name || '',
     tee: record.tee || '-', green: record.green || '-', weather: record.weather || '-', wind: record.wind || '-',
+    device,
     companions: partnersRaw.map(p => p.name),
     pars: hj.pars || [], yards: hj.yards || [],
     selfScores: hj.scores || [], selfPutts: hj.putts || [],
@@ -462,6 +471,52 @@ function drawTomoTable(ctx, x, y, w, d, st) {
 
 /* ---------------- スコアブック（A4横 2480×1754） ---------------- */
 
+// デバイス記録のチップ文言（v0.7.66）。値の無い項目は出さない。
+// 気温・湿度は "14-15" のような範囲文字列で来るため、表示は "14–15" にする。
+function deviceChips(d) {
+  const dev = d.device || {};
+  const has = v => v != null && v !== '';
+  const rng = v => String(v).replace('-', '–');
+  const chips = [];
+  if (has(dev.distance_km)) chips.push(`移動距離 ${dev.distance_km} km`);
+  if (has(dev.hr_out) || has(dev.hr_in) || has(dev.hr_max))
+    chips.push(`心拍 平均 前半${has(dev.hr_out) ? dev.hr_out : '—'}・後半${has(dev.hr_in) ? dev.hr_in : '—'} ／ 最高 ${has(dev.hr_max) ? dev.hr_max : '—'}`);
+  if (has(dev.temp_am) || has(dev.temp_pm))
+    chips.push(`気温 午前 ${has(dev.temp_am) ? rng(dev.temp_am) : '—'}℃ ／ 午後 ${has(dev.temp_pm) ? rng(dev.temp_pm) : '—'}℃`);
+  if (has(dev.hum_am) || has(dev.hum_pm))
+    chips.push(`湿度 午前 ${has(dev.hum_am) ? rng(dev.hum_am) : '—'}% ／ 午後 ${has(dev.hum_pm) ? rng(dev.hum_pm) : '—'}%`);
+  return chips;
+}
+
+// チップ行を1行で描く（白地・灰枠・角丸、スコアブックHTMLの .chip と同じ見た目）。
+// 戻り値は行の高さ。幅が足りない場合は2行に折り返す。
+function drawChipsRow(ctx, chips, x, y, maxW) {
+  const fontPx = 26, padX = 18, gap = 12, h = 38;
+  ctx.font = `${fontPx}px ${FONT}`;
+  ctx.textBaseline = 'middle';
+  const widths = chips.map(t => ctx.measureText(t).width + padX * 2);
+  const rows = [[]];
+  let rowW = 0;
+  chips.forEach((t, i) => {
+    if (rowW + widths[i] > maxW && rows[rows.length - 1].length) { rows.push([]); rowW = 0; }
+    rows[rows.length - 1].push(i);
+    rowW += widths[i] + gap;
+  });
+  let cy = y;
+  for (const row of rows) {
+    let cx = x;
+    for (const i of row) {
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#bbb'; ctx.lineWidth = 1.5;
+      rr(ctx, cx, cy, widths[i], h, 19); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#222'; ctx.textAlign = 'left';
+      ctx.fillText(chips[i], cx + padX, cy + h / 2 + 1);
+      cx += widths[i] + gap;
+    }
+    cy += h + 8;
+  }
+  return cy - y - 8;
+}
+
 export function drawBookPage(d) {
   const W = 2480, H = 1754, M = 80, CW = W - M * 2;
   const cv = document.createElement('canvas');
@@ -475,13 +530,17 @@ export function drawBookPage(d) {
     M, W - M, 78, 54, 34, 24);
   ctx.fillStyle = GREEN; ctx.fillRect(M, 122, CW, 5);
 
+  // デバイス記録のチップ行（v0.7.66）。チップがあるときだけグリッドを下へずらす。
+  const chips = deviceChips(d);
+  const gridY = chips.length ? 134 + drawChipsRow(ctx, chips, M, 134, CW) + 16 : 146;
+
   // グリッド
   const gridSt = { labelW: 300, labelPad: 22, detailPad: 16, holeH: 42, parH: 42, selfH: 46, detailH: 34, scoreH: 42, npH: 42, fontHole: 28, fontMain: 30, fontSelf: 34, fontDetail: 25 };
-  const gridH = drawGrid(ctx, M, 146, CW, d, true, gridSt);
-  drawLegend(ctx, M, 146 + gridH + 28, CW, 25, true);
+  const gridH = drawGrid(ctx, M, gridY, CW, d, true, gridSt);
+  drawLegend(ctx, M, gridY + gridH + 28, CW, 25, true);
 
   // ホール詳細
-  const detY = 146 + gridH + 56;
+  const detY = gridY + gridH + 56;
   const colGap = 56;
   const colW = (CW - colGap) / 2;
   ctx.font = `bold 29px ${FONT}`; ctx.fillStyle = '#222'; ctx.textAlign = 'left';
@@ -793,19 +852,13 @@ export async function shareHalfImage(data) {
   return 'downloaded';
 }
 
-/* ---------------- 累積PDFの保全（保存前ガード／作り直し） ---------------- */
+/* ---------------- 累積PDFの保全（保存前ガード） ---------------- */
 
 // 注：マイスコア時代の原本「マイスコアブック.pdf」は176ページだったが、
 // v0.7.63 から作り直しでは全ラウンドを DB から再生成するため、
 // 旧形式ページの引き継ぎはしない。原本は Drive に残し、アプリからは触らない。
+// v0.7.66 で作り直しは廃止した（累積PDFは確定保存時に1ページ追加する方式へ）。
 
-function parseJsonField(v, fallback) {
-  if (v == null) return fallback;
-  if (typeof v === 'string') {
-    try { return JSON.parse(v); } catch { return fallback; }
-  }
-  return v;
-}
 
 // スコアブック1ページ分の PDF バイト列を作る（generateArtifacts と作り直しで共通）
 // 軽量化（v0.7.65）：フル解像度（2480×1754）で描いてから1240×877へ縮小し、JPEG画質0.70でJPEG化する。
@@ -847,90 +900,6 @@ async function validateBookPdf(bytes, expectedPages) {
   }
 }
 
-// 保存済みレコード（getRound の戻り値）から表示用トモダチ結果を作る。
-// MyGolf のラウンドは打順とニアピンだけが保存されるため、スコアから再計算する（history.js と同じ手順）。
-export function tomoForAppRecord(record, calcTomodachiFn) {
-  const game = parseJsonField(record.game_json, null);
-  if (!game || !game.initial_order || typeof calcTomodachiFn !== 'function') return null;
-  const order = String(game.initial_order).split(',')
-    .map(x => x.trim()).filter(Boolean)
-    .map(x => { const m = x.match(/^\d+\s*[:：]\s*(.+)$/); return m ? m[1].trim() : x; });
-  const d = buildBookData(record, null);
-  const npObj = {};
-  Object.entries(d.nearpin || {}).forEach(([h, n]) => { npObj['H' + h] = n; });
-  const hj = parseJsonField(record.holes_json, {}) || {};
-  const calc = calcTomodachiFn({
-    scores: hj.scores || [],
-    pars: hj.pars || [],
-    partners: d.partners.map(p => ({ name: p.name, scores: p.scores || [] })),
-    game: { order, nearpin: npObj },
-  });
-  return calc ? tomoFromCalc(calc, order, d.nearpin) : null;
-}
-
-// 累積PDFの作り直し：全ラウンドのページを DB から再生成し、1 ファイルに再構成する。
-// マイスコア時代のページも MyGolf 形式で再生成する（旧形式の引き継ぎはしない）。
-// トモダチは game_json のあるラウンドでのみ再計算され、それ以外はなし（tomo=null）になる。
-// api = {fetchRounds, fetchRound, fetchScoreBook, saveScorebookPdf}、helpers = {calcTomodachi}
-// 戻り値 { pages, pdfUrl }。失敗時は Error を投げる（その場合、保存は行われない）。
-export async function rebuildScoreBook(api, helpers, onStatus) {
-  const status = t => { if (onStatus) onStatus(t); };
-  if (typeof window === 'undefined' || !window.PDFLib) throw new Error('PDF結合ライブラリ(pdf-lib)が未読込です');
-  const { PDFDocument } = window.PDFLib;
-
-  status('ラウンド一覧を取得中…');
-  const rounds = await api.fetchRounds();
-  // 全ラウンドを対象にする（アプリ時代＋マイスコア時代）。日付の新しい順。
-  const allRounds = (rounds || [])
-    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) ||
-      String(b.round_id).localeCompare(String(a.round_id)));
-  if (!allRounds.length) throw new Error('ラウンドが見つかりませんでした');
-
-  // 差し替え保存の対象ファイル ID を取得する（ページのコピーはしない）。
-  // 現在のブックが無くても作り直しはできる（新規作成になる）。
-  // 取得に失敗した場合は、二重作成を避けるためここで止める。
-  status('現在のスコアブックを確認中…');
-  const existing = await api.fetchScoreBook();
-  const existingFileId = (existing && existing.fileId) || null;
-  const existingUrl = (existing && existing.url) || null;
-
-  const newDoc = await PDFDocument.create();
-  for (let i = 0; i < allRounds.length; i++) {
-    const r = allRounds[i];
-    status(`ページを再生成中…（${i + 1}/${allRounds.length}）${r.date} ${r.course_name || ''}`);
-    // 1ページ分の生成はヘルパー関数に閉じ込め、Canvas・一時 PDF・バイト列の
-    // 参照をページごとに解放する（モバイルでのメモリ不足防止）。
-    await appendRegeneratedPage(newDoc, api, helpers, r);
-  }
-
-  const mergedBytes = await newDoc.save();
-  const expected = allRounds.length;
-  const v = await validateBookPdf(mergedBytes, expected);
-  if (!v.ok) throw new Error(`保存前チェックで異常を検出したため保存しませんでした（${v.error}）`);
-
-  status('スコアブックを保存中…');
-  const saved = await api.saveScorebookPdf({
-    mergedPdfBase64: bytesToBase64(mergedBytes),
-    existingFileId,
-    fileName: 'MyGolfスコアブック.pdf',
-  });
-  return { pages: expected, pdfUrl: saved.pdfUrl || existingUrl };
-}
-
-// 1ラウンド分のページを生成し、newDoc へ追加する。
-// レコード・トモダチ・Canvas・一時 PDF・バイト列はこの関数のローカルに閉じ込め、
-// 戻った時点で参照が切れる（モバイルでのメモリ不足防止）。
-async function appendRegeneratedPage(newDoc, api, helpers, r) {
-  const { PDFDocument } = window.PDFLib;
-  const rec = await api.fetchRound(r.round_id);
-  if (!rec) throw new Error(`ラウンドを取得できませんでした（${r.date} ${r.course_name || ''}）`);
-  const tomo = tomoForAppRecord(rec, helpers && helpers.calcTomodachi);
-  const pageBytes = await makeBookPagePdf(buildBookData(rec, tomo));
-  const pageDoc = await PDFDocument.load(pageBytes);
-  const [copied] = await newDoc.copyPages(pageDoc, [0]);
-  newDoc.addPage(copied);
-}
-
 /* ---------------- 生成フロー ---------------- */
 
 function bytesToBase64(bytes) {
@@ -940,13 +909,6 @@ function bytesToBase64(bytes) {
     bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
   }
   return btoa(bin);
-}
-
-function base64ToBytes(b64) {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
 }
 
 function canvasToBytes(cv, type, quality) {
@@ -1003,11 +965,17 @@ export async function createShareImage(record, tomo, api, onStatus) {
   }
 }
 
-// 確定保存の成功後に呼ぶ。api = {fetchScoreBook, saveScorebookPdf, saveShareImage}（sync.js）
-// onStatus(text) で進捗を通知。戻り値 {bookUrl, shareUrl, errors[]}
+// 確定保存の成功後に呼ぶ。api = {appendBookPage, saveBookPage, saveShareImage}（sync.js）
+// onStatus(text) で進捗を通知。戻り値 {bookUrl, pageUrl, shareUrl, errors[], appendQueued, appendPending, roundId}
+// v0.7.66：結合は GAS 側で行う。アプリは1ページPDF（約100KB）だけを GAS へ送り、
+// 既存の累積PDF全体を読み込む方式は使わない（getScoreBook_ の pdfBase64 廃止と対）。
+// GAS は受け付けたページをキューへ入れ、時間トリガーで結合する。そのため
+// この時点では累積PDFのURLは分からず、bookUrl は null のまま返す。
+// 追加の依頼に失敗した場合は、1ページPDFだけを保存して appendPending を返す。
+// 呼び出し元（main.js の runArtifacts）がそれを保留キューへ入れる。
 export async function generateArtifacts(record, tomo, api, onStatus) {
   const data = buildBookData(record, tomo);
-  const out = { bookUrl: null, shareUrl: null, errors: [], warnings: [] };
+  const out = { bookUrl: null, pageUrl: null, shareUrl: null, errors: [], warnings: [], appendQueued: false, appendPending: null, roundId: record.round_id };
   const status = t => { if (onStatus) onStatus(t); };
 
   // 共有用画像
@@ -1015,49 +983,46 @@ export async function generateArtifacts(record, tomo, api, onStatus) {
   out.shareUrl = share.shareUrl;
   out.errors.push(...share.errors);
 
-  // スコアブック
+  // スコアブック：1ページPDFを作り、GAS へ追加を依頼する
+  let pageB64 = null;
+  let pageOk = false;
   try {
     if (typeof window === 'undefined' || !window.PDFLib) throw new Error('PDF結合ライブラリ(pdf-lib)が未読込です');
     status('スコアブックを作成中…');
-    const { PDFDocument } = window.PDFLib;
     const pageBytes = await makeBookPagePdf(data);
-
-    status('スコアブックを取得中…');
-    const existing = await api.fetchScoreBook();
-    let mergedBytes = pageBytes;
-    let existingFileId = null;
-    let expectedPages = 1; // 単独作成の場合。結合できたら既存ページ数＋1 になる
-    if (existing && existing.exists && existing.pdfBase64) {
-      try {
-        status('スコアブックに結合中…');
-        const bookDoc = await PDFDocument.load(base64ToBytes(existing.pdfBase64));
-        const newDoc = await PDFDocument.load(pageBytes);
-        const [copied] = await bookDoc.copyPages(newDoc, [0]);
-        bookDoc.insertPage(0, copied);
-        expectedPages = bookDoc.getPageCount();
-        mergedBytes = await bookDoc.save();
-        existingFileId = existing.fileId || null;
-        out.bookUrl = existing.url || null; // 保存失敗時のフォールバック表示用
-      } catch (parseErr) {
-        // v0.7.8: 既存ブックが壊れていて読めない場合は、行き詰まらず新規作成として続行する
-        // （保存時に同名ファイルへ上書きされるので自己修復する）
-        out.warnings.push('既存のスコアブックが読めなかったため、新規に作り直しました');
-        mergedBytes = pageBytes;
-        existingFileId = null;
-      }
-    }
-    // v0.7.33 保存前ガード：壊れた内容で既存ブックを上書きしない（2026-11-28 の事故対策）
-    const v = await validateBookPdf(mergedBytes, expectedPages);
+    // v0.7.33 保存前ガード：壊れた内容を送らない（2026-11-28 の事故対策）
+    const v = await validateBookPdf(pageBytes, 1);
     if (!v.ok) throw new Error(`保存前チェックで異常を検出したため保存しませんでした（${v.error}）`);
-    status('スコアブックを保存中…');
-    const saved = await api.saveScorebookPdf({
-      mergedPdfBase64: bytesToBase64(mergedBytes),
-      existingFileId,
-      fileName: 'MyGolfスコアブック.pdf',
+    pageOk = true;
+    pageB64 = bytesToBase64(pageBytes);
+    status('累積PDFへの追加を依頼中…');
+    const res = await api.appendBookPage({
+      round_id: record.round_id,
+      date: record.date,
+      course_name: record.course_name,
+      pageBase64: pageB64,
     });
-    out.bookUrl = saved.pdfUrl || out.bookUrl;
+    out.pageUrl = res.pageUrl || null;
+    out.pageFileId = res.pageFileId || null;
+    out.appendQueued = true;
   } catch (e) {
     out.errors.push('スコアブック: ' + (e.message || e));
+    if (!pageOk) return out; // ページ自体が壊れている場合は保留キューへ入れない
+    // 1ページPDFだけを保存し、結合は保留キューへ入れる
+    try {
+      const saved = await api.saveBookPage({
+        pageBase64: pageB64,
+        fileName: `スコアブック_${data.date}_${data.courseName}.pdf`,
+      });
+      out.pageUrl = saved.url || null;
+      out.pageFileId = saved.fileId || null;
+    } catch (e2) {
+      out.errors.push('1ページPDFの保存: ' + (e2.message || e2));
+    }
+    out.appendPending = {
+      round_id: record.round_id, date: record.date, course_name: record.course_name,
+      pageBase64: pageB64, pageFileId: out.pageFileId || null,
+    };
   }
   return out;
 }
