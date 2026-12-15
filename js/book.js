@@ -555,6 +555,18 @@ export function drawBookPage(d) {
       { memoCap: 1, lh: 27, font: 21, minH: 84 },
       { memoCap: 1, lh: 24, font: 20, minH: 80 },
     ];
+    // チップありページの追加圧縮（v0.7.67）。デバイスチップ行がグリッドを約42px
+    // 下へ押し、9ブロックの合計高さが確保領域を超えるため、チップがある場合に
+    // だけさらに圧縮した案を追加する。チップなしページは従来の3案のまま変えない。
+    // plan4（minH 72）：9×72=648。チップありの確保量662に収まる。ミニ列の
+    // スコア数字（44px、cy+52中心）はグリフが約cy+37〜cy+67に収まり、72pxの
+    // ブロックに収まる。plan5（minH 70・lh 20）は3行ブロックが多い場合の予備。
+    if (chips.length) {
+      plans.push(
+        { memoCap: 1, lh: 22, font: 19, minH: 72 },
+        { memoCap: 1, lh: 20, font: 18, minH: 70 },
+      );
+    }
     let chosen = null;
     for (const plan of plans) {
       ctx.font = `${plan.font}px ${FONT}`;
@@ -589,21 +601,29 @@ export function drawBookPage(d) {
     const { plan, blocks } = chosen;
     for (const b of blocks) {
       const i = b.i;
-      // 左ミニ列
-      ctx.fillStyle = '#222'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.font = `bold 28px ${FONT}`;
-      ctx.fillText('H' + (i + 1), x0, cy + 15);
+      // 左ミニ列（2行構成：H Par yd ／ スコア大＋パット括弧。v0.7.67）
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       const sc = d.selfScores[i], pr = d.pars[i];
-      const chipTxt = sc ? `${sc}打` : '—';
-      ctx.font = `bold 24px ${FONT}`;
-      const chipW = ctx.measureText(chipTxt).width + 22;
-      const bg = sc ? diffBg(sc, pr) : null;
-      if (bg) { ctx.fillStyle = bg; rr(ctx, x0 + 62, cy + 1, chipW, 29, 5); ctx.fill(); }
+      const yd = d.yards[i], pt = d.selfPutts[i];
+      // 1行目：H{n} Par{par} {yards}y
+      ctx.font = `bold 26px ${FONT}`; ctx.fillStyle = '#222';
+      const hTxt = 'H' + (i + 1);
+      ctx.fillText(hTxt, x0, cy + 15);
+      const hW = ctx.measureText(hTxt).width;
+      ctx.font = `21px ${FONT}`;
+      const parTxt = ' Par' + (pr != null ? pr : '−') + ' ';
       ctx.fillStyle = '#222';
-      ctx.fillText(chipTxt, x0 + 73, cy + 17);
-      ctx.font = `20px ${FONT}`; ctx.fillStyle = '#666';
-      ctx.fillText(`${d.selfPutts[i] != null ? d.selfPutts[i] : '−'}パット`, x0, cy + 45);
-      ctx.fillText(`Par${pr || '−'} ${d.yards[i] || '−'}y`, x0, cy + 69);
+      ctx.fillText(parTxt, x0 + hW, cy + 15);
+      const parW = ctx.measureText(parTxt).width;
+      ctx.fillStyle = '#666';
+      ctx.fillText((yd != null ? yd : '−') + 'y', x0 + hW + parW, cy + 15);
+      // 2行目：スコア大 ＋ (パット)
+      const scTxt = sc != null ? String(sc) : '—';
+      ctx.font = `bold 44px ${FONT}`; ctx.fillStyle = '#222';
+      ctx.fillText(scTxt, x0, cy + 52);
+      const scW = ctx.measureText(scTxt).width;
+      ctx.font = `28px ${FONT}`; ctx.fillStyle = '#666';
+      ctx.fillText(' (' + (pt != null ? pt : '−') + ')', x0 + scW, cy + 52);
       // 右テキスト
       let ty = cy + 14;
       ctx.font = `${plan.font}px ${FONT}`;
