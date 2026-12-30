@@ -10,7 +10,7 @@
 // - 4人のときはトモダチの組分けと対象ポイントを上部に表示する
 import { getState, scheduleSave, saveNow, rotateGeneration, totals, syncDerived, holeOutState } from './state.js';
 import { saveDraft } from './sync.js';
-import { calcTomodachi, playerList } from './game.js';
+import { calcTomodachi, calcHoleOrder, playerList } from './game.js';
 import { buildHalfShareData, shareHalfImage } from './book.js';
 import { DEFAULT_CLUBS, SHOT_RESULTS } from './config.js';
 
@@ -108,16 +108,15 @@ export function renderHole(root) {
   const tomo = calcTomodachi(s);
   const tomoHole = tomo ? tomo.perHole[i] : null;
   const names = playerList(s).map(p => p.name);
-  // 打順番号（v0.7.32）: 4人のときはトモダチ計算のそのホールの打順、4人以外は設定時の打順を全ホール共通で使う
-  const orderNumOf = (() => {
-    if (tomo) {
-      const ord = tomo.perHole[i].order; // ティー順のプレイヤーindex配列
-      return pi => ord.indexOf(pi) + 1;
-    }
-    const base = (s.game && s.game.order) || s.order || [];
-    const norm = n => String(n || '').replace(/\s/g, '');
-    return pi => { const ix = base.findIndex(n => norm(n) === norm(names[pi])); return ix >= 0 ? ix + 1 : 0; };
-  })();
+  // 打順番号（v0.7.70）: 2〜4人のすべてでホール別のスコア順を使う
+  // （H1は設定時の打順、H2以降は直前ホールから遡ってスコアが良い順、決まらなければ設定時の打順）。
+  // 1人（ソロ）のときは calcHoleOrder が空配列を返し、バッジは非表示になる。
+  // 設定時の打順が古い／欠落している開始済みラウンドも resolveInitialOrder の補完でバッジが消えない。
+  const currentOrder = calcHoleOrder(s, i);
+  const orderNumOf = pi => {
+    const ix = currentOrder.indexOf(pi);
+    return ix >= 0 ? ix + 1 : 0;
+  };
   const orderBadge = pi => { const n = orderNumOf(pi); return n > 0 ? `<span class="order-badge">${n}</span>` : ''; };
   // 前半9Hの入力が全員分そろっているか（ハーフシェアボタンの表示条件）
   const frontComplete = Array.from({ length: 9 }, (_, h) => h)

@@ -128,8 +128,7 @@ export async function renderSetup(root, preset) {
     const subs = selectedCourse.sub_courses;
     const pick = name => pickSub(selectedCourse, name, teeName, greenName);
     const partners = collectPartners(root);
-    const order = JSON.parse(root.querySelector('#order-list').dataset.order || '[]');
-    const finalOrder = order.length ? order : playerNames(root);
+    const finalOrder = resolveFinalOrder(root);
     // ゲームは2人以上で作る：トモダチ計算は4人のときだけだが、ニアピン記録の入れ物として使う。
     // 打順そのものは人数によらず保持する。
     const game = partners.length >= 1 ? newGame(finalOrder) : null;
@@ -418,14 +417,42 @@ function playerNames(root) {
   return ['桑木修', ...collectPartners(root)];
 }
 
+// 打順を現在のプレイヤー一覧と正規化・重複排除して統合する（残っている名前の順序は維持、新規は末尾）。
+function mergeOrderNames(names, prevOrder) {
+  const norm = n => String(n || '').replace(/\s+/g, '');
+  const canonical = new Map(names.map(n => [norm(n), n]));
+  const seen = new Set();
+  const merged = [];
+  for (const raw of (Array.isArray(prevOrder) ? prevOrder : [])) {
+    const key = norm(raw);
+    if (!key || !canonical.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(canonical.get(key));
+  }
+  for (const n of names) {
+    const key = norm(n);
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(n);
+    }
+  }
+  return merged;
+}
+
+// 開始／設定更新時の確定打順（同伴者変更経路によらず playerNames(root) と完全整合させる）。
+function resolveFinalOrder(root) {
+  const list = root.querySelector('#order-list');
+  const prev = list ? JSON.parse(list.dataset.order || '[]') : [];
+  return mergeOrderNames(playerNames(root), prev);
+}
+
 // 同伴者が変わったら打順を引き継ぎつつ追随させる（残っている名前の順序は維持、新規は末尾）
 function refreshOrder(root) {
   const list = root.querySelector('#order-list');
-  const names = playerNames(root);
+  if (!list) return;
   const prev = JSON.parse(list.dataset.order || '[]');
-  const merged = prev.filter(n => names.includes(n));
-  names.forEach(n => { if (!merged.includes(n)) merged.push(n); });
-  list.dataset.order = JSON.stringify(merged);
+  list.dataset.order = JSON.stringify(mergeOrderNames(playerNames(root), prev));
+  swapPick = null;
   renderOrder(root);
 }
 
@@ -622,8 +649,7 @@ async function renderCurrentSetup(root, s) {
     const greenName = root.querySelector('#green-sel').value;
     const halves = [pickSub(selectedCourse, halfA, teeName, greenName), pickSub(selectedCourse, halfB, teeName, greenName)];
     const newNames = collectPartners(root);
-    const order = JSON.parse(list.dataset.order || '[]');
-    const finalOrder = order.length ? order : playerNames(root);
+    const finalOrder = resolveFinalOrder(root);
 
     const next = JSON.parse(JSON.stringify(s)); // state は JSON 形式のみで構成される
     next.date = root.querySelector('#f-date').value;

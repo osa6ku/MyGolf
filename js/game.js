@@ -35,6 +35,65 @@ export function playerList(s) {
   ];
 }
 
+// 名前正規化（空白除去）
+const normName = n => String(n || '').replace(/\s+/g, '');
+
+// 設定時の打順（orderNames）をプレイヤーindex配列へ解決する。
+// フォールバック仕様：
+// - 空白除去で名前照合し、重複・存在しない名前は除外する。
+// - 設定時の打順が古い／空／欠落している場合は、現在の players の並び順で不足分を末尾補完する。
+//   （既存開始済みラウンドのデータ移行は不要とし、このフォールバックと進行中の設定編集で吸収する）
+export function resolveInitialOrder(players, orderNames) {
+  const seen = new Set();
+  const initialIdx = [];
+  for (const name of (Array.isArray(orderNames) ? orderNames : [])) {
+    const key = normName(name);
+    if (!key) continue;
+    const pi = players.findIndex(p => normName(p.name) === key);
+    if (pi >= 0 && !seen.has(pi)) {
+      seen.add(pi);
+      initialIdx.push(pi);
+    }
+  }
+  for (let pi = 0; pi < players.length; pi++) {
+    if (!seen.has(pi)) {
+      seen.add(pi);
+      initialIdx.push(pi);
+    }
+  }
+  return initialIdx;
+}
+
+// ホール別の打順（プレイヤーindex配列）を返す純粋ヘルパー。
+// - H1（h === 0）は設定時の打順 initialIdx をそのまま返す。
+// - H2以降（h >= 1）は直前のホールから H1 まで遡り、両者にスコア（> 0）がある最初のホールで
+//   スコアが良い（小さい）順にする。片方のみスコアがある場合はスコアがある方を先にする。
+//   全ホール比較しても決まらない（同点・未入力）場合は、設定時の打順 initialIdx の順とする。
+export function holeOrder(players, initialIdx, h) {
+  if (h === 0) return [...initialIdx];
+  const idx = players.map((_, pi) => pi);
+  idx.sort((a, b) => {
+    for (let back = h - 1; back >= 0; back--) {
+      const sa = Number(players[a].scores[back]) || 0;
+      const sb = Number(players[b].scores[back]) || 0;
+      if (sa > 0 && sb > 0) { if (sa !== sb) return sa - sb; }
+      else if (sa > 0 && sb === 0) return -1;
+      else if (sa === 0 && sb > 0) return 1;
+    }
+    return initialIdx.indexOf(a) - initialIdx.indexOf(b);
+  });
+  return idx;
+}
+
+// ホール入力画面の打順バッジ用（2〜4人対応、1人ソロは空配列＝バッジ非表示）。
+export function calcHoleOrder(s, holeIdx) {
+  const players = playerList(s);
+  if (players.length <= 1) return [];
+  const orderNames = (s.game && s.game.order) || s.order || [];
+  const initialIdx = resolveInitialOrder(players, orderNames);
+  return holeOrder(players, initialIdx, holeIdx);
+}
+
 // 4人でなければ null。戻り値: { players:[名前x4], perHole:[{hole, order, teamA, teamB, bet, carryIn, winner, pts, complete}], totals:[pt x4] }
 export function calcTomodachi(s) {
   const players = playerList(s);
@@ -44,22 +103,6 @@ export function calcTomodachi(s) {
   // 名前が見つからない／重複していると計算が壊れるので、その場合は計算しない
   if (initialIdx.length !== 4 || new Set(initialIdx).size !== 4) return null;
 
-  const holeOrder = (h) => {
-    if (h === 0) return [...initialIdx];
-    const idx = [0, 1, 2, 3];
-    idx.sort((a, b) => {
-      for (let back = h - 1; back >= 0; back--) {
-        const sa = Number(players[a].scores[back]) || 0;
-        const sb = Number(players[b].scores[back]) || 0;
-        if (sa > 0 && sb > 0) { if (sa !== sb) return sa - sb; }
-        else if (sa > 0 && sb === 0) return -1;
-        else if (sa === 0 && sb > 0) return 1;
-      }
-      return initialIdx.indexOf(a) - initialIdx.indexOf(b);
-    });
-    return idx;
-  };
-
   let carry = 0;
   const pendingTies = []; // 引き分けで未決のホール番号（勝敗が決まったらそのホール自体に点数を付ける）
   const perHole = [];
@@ -68,7 +111,7 @@ export function calcTomodachi(s) {
     const par = s.pars[h] || 4;
     const carryIn = carry;
     const bet = par + carryIn;
-    const order = holeOrder(h);
+    const order = holeOrder(players, initialIdx, h);
     const teamA = [order[0], order[3]];
     const teamB = [order[1], order[2]];
     const sc = i => Number(players[i].scores[h]) || 0;
