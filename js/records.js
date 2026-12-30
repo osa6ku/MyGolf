@@ -328,10 +328,10 @@ export function aggregateClubGir(entries) { return aggregateClubRate(entries, 'g
 // ・それ以外は中央値を基準に外れ値（中央値の60%未満・140%超）を除いてから平均・最大を出す
 //   （ダフリ・刻み・チップと計測異常を落とす）。
 // ・外れ値除去後の対象が5打未満のクラブは平均・最大を出さない（対象数だけ表示）。
-// ・ペナルティ／OBのショットは集計から除外する（v0.7.47）。
-//   ShotDistancesのpen/ob列は投入時にMyGolfの打記録（holes_json.shots）と
-//   突き合わせて付けたもの（スコアブックの集計と同一ロジック）。
-//   旧データ（pen/ob列なし）は除外なしとして扱う。
+// ・ペナルティ／OBおよびその直後の打ち直し（after_pen）のショットは集計から除外する（v0.7.47 / v0.7.73）。
+//   ShotDistancesのpen/ob/after_pen列は投入時にMyGolfの打記録（holes_json.shots）と
+//   突き合わせて付けたもの（スコアブックの集計と同一ロジック。連続ペナルティ時は連鎖して除外）。
+//   旧データ（pen/ob/after_pen列なし）は除外なしとして扱う。
 // ・10yd未満のショットは誤検出として集計から除外する（v0.7.47。スコアブックと同一）。
 const WEDGE_CLUBS = new Set(['50°', '54°', '58°']);
 const DIST_MIN_N = 5;
@@ -426,14 +426,16 @@ async function loadClubCache() {
 let _clubDist = null;
 let _distState = 'idle'; // idle | loading | done
 
-function distShotsForAggregation(shots) {
+const isTruthyFlag = v => v === true || v === 1 || v === '1';
+
+export function distShotsForAggregation(shots) {
   const byRound = new Map();
   for (const s of shots || []) {
     const clubRaw = String((s && s.club) || '');
     const club = canonClub(clubRaw);
     const dist = Number(s && s.dist_yd);
     if (!club || !Number.isFinite(dist)) continue;
-    if (s && (s.pen || s.ob)) continue; // ペナルティ／OBのショットは除外（v0.7.47）
+    if (s && (isTruthyFlag(s.pen) || isTruthyFlag(s.ob) || isTruthyFlag(s.after_pen))) continue; // ペナルティ／OB／直後打ち直しは除外（v0.7.47 / v0.7.73）
     if (dist < 10) continue; // 10yd未満は誤検出として除外（v0.7.47）
     const kind = String((s && s.kind) || 'id');
     if (!(kind === 'id' || kind === 'ref' || (kind === 'unknown' && !clubRaw.includes('/')))) continue;
