@@ -357,6 +357,11 @@ table.scorecard tr.sc-par td { color: #57606a; background: #fafafa; }
 #screen-hole .memo-btns button { width: 100%; padding: 6px 8px; font-size: 12.5px; }
 #screen-hole .hole-actions button { padding: 6px 10px; font-size: 13px; }
 
+/* ---------- 15. ホーム3枚カード整理（v0.7.72） ---------- */
+.home-cards { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.home-cards > div:empty { display: none; }
+.home-cards .home-mini { margin: 0; padding: 12px; box-shadow: 0 1px 4px rgba(31, 35, 40, .13); }
+
 /* ---------- 10. 防御コード（位置・内容とも不変） ---------- */
 html, body { overscroll-behavior: none; overflow-x: hidden; overflow-x: clip; } /* 引っ張り更新・横揺れ防止（PWA共通ベース仕様）。overflow-x: hidden は Android Chrome で html/body をスクロールコンテナ化し縦スクロール全体が効かなくなる事象があるため、対応ブラウザではスクロールコンテナを作らない clip を優先する（hidden は旧ブラウザ向けフォールバック。2026-11-26 v0.7.31） */
 * { touch-action: manipulation; } /* v0.4.3: ダブルタップズーム無効化 */

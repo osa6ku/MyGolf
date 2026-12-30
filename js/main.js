@@ -58,17 +58,15 @@ async function renderHome() {
       <p id="artifact-home-msg"></p>
       <div id="artifact-home-links"></div>
     </div>` : ''}
-    <div class="card">
-      <button type="button" class="primary big" id="new-btn">新規ラウンド</button>
+    <div class="home-cards">
       <div id="home-mini-slot"></div>
-      <h3 class="home-section">記録・振り返り</h3>
-      <div class="home-list">
-        <button type="button" id="books-btn">📖 スコアブック</button>
-        <button type="button" id="history-btn">🗂 過去のスコア</button>
-        <button type="button" id="records-btn">📊 ラウンド記録</button>
-      </div>
+      <div id="next-round-slot"></div>
+      <button type="button" class="home-mini" id="new-btn">
+        <span class="home-mini-label">➕ 新規ラウンド</span>
+        <span class="home-mini-course">新しいラウンドを開始</span>
+        <span class="home-mini-score">コース・条件を選んでラウンド設定へ ›</span>
+      </button>
     </div>
-    <div id="next-round-slot"></div>
     <p class="home-foot">ローカル保存: ${esc(lastLocal || '—')} / クラウド: ${esc(lastDraft || '—')} / マスタ: ${mc} 件</p>`;
   const resume = $('#resume-btn');
   if (resume) resume.addEventListener('click', () => show('hole'));
@@ -93,9 +91,6 @@ async function renderHome() {
     }
   });
   $('#new-btn').addEventListener('click', async () => { await renderSetup($('#screen-setup')); show('setup'); });
-  $('#books-btn').addEventListener('click', () => goReviewTab('books'));
-  $('#history-btn').addEventListener('click', () => goReviewTab('history'));
-  $('#records-btn').addEventListener('click', () => goReviewTab('records'));
   // 直近ラウンドのミニカード（v0.7.50 Phase 1）。fetchRounds は renderHome の
   // Promise.all には含めない（失敗がホーム全体の描画を止めないようにするため）。
   // 取得失敗・0件時はいずれも表示しない（ホームの描画を壊さない）。
@@ -134,11 +129,11 @@ async function renderHome() {
     const partnersLine = partnerNames.length
       ? `<span class="home-mini-score">同伴者：${esc(partnerNames.join('・'))}${restCount > 0 ? ` ほか${restCount}名未定` : ''}</span>`
       : '';
-    slot.innerHTML = `<div class="card"><button type="button" class="home-mini" id="next-round-btn">` +
+    slot.innerHTML = `<button type="button" class="home-mini" id="next-round-btn">` +
       `<span class="home-mini-date">⛳ 次回のラウンド ${esc(dateText)}${ev.start_time ? ` ${esc(ev.start_time)}スタート` : ''}</span>` +
       `<span class="home-mini-course">${esc(ev.course || '')}</span>` +
       partnersLine +
-      `<span class="home-mini-score">タップしてラウンド設定へ ›</span></button></div>`;
+      `<span class="home-mini-score">タップしてラウンド設定へ ›</span></button>`;
     slot.querySelector('#next-round-btn').addEventListener('click', async () => {
       const root = $('#screen-setup');
       // v0.7.69：タップ時に次のラウンドを再取得する。ホーム描画時が GAS デプロイ前で
