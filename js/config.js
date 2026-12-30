@@ -1,10 +1,10 @@
 // MyGolf 設定・定数
 export const APP_NAME = 'MyGolf';
-export const APP_VERSION = '0.7.70';
+export const APP_VERSION = '0.7.71';
 
 // スコアブック（Drive版HTML）閲覧用 GAS の URL（2026-11-20 v0.7.5）。
 // 本体ファイルは Google Drive に置き、この GAS が一覧と中身を橋渡しする。
-export const SCOREBOOK_GAS_URL = 'https://script.google.com/macros/s/AKfycbzjYZs_zSnAcUvVp0vULOVbQuW6e8yy-Q2iIosggUziZ04wwjTjt549HTsSVzv1IP00Og/exec';
+export const SCOREBOOK_GAS_URL = 'https://script.google.com/macros/s/AKfycbxcv_rWczTMGCCkrqMnf39tc4gAc8p8LJ8gffvZE7GQwk5Xe3SWTnJ4QAGEvWibxTMh/exec';
 
 // ラウンド記録スプレッドシートの URL（2026-11-21 v0.7.15 でスペースから移行）。ホームのボタンから開く。
 // 2026-11-22 v0.7.27: 飛び先をサマリー (gid=0) に戻した。CanvasダッシュボードはMacで見る専用として右端タブに残置。
