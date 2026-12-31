@@ -1,0 +1,4 @@
+# ScoreBook pipeline: local-only files (never committed).
+scorebook-pipeline/.venv/
+scorebook-pipeline/__pycache__/
+scorebook-pipeline/.env

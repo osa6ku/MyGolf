@@ -1,0 +1,9 @@
+# ScoreBook pipeline — unified requirements.
+# Was 2 venvs (garmin-review + garmin-cloud); now 1 .venv serves both.
+#   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+# Python 3.12+ / Node 18+ (calc_tomodachi.mjs needs node + the repo's js/game.js).
+# Pinned to the versions verified on the Muse VM (2026-12-31).
+requests==2.34.2        # GAS calls, tile fetch, Open-Meteo (make_scorebook, scorebook_for_date, fetch_golf, fetch_device_record)
+Pillow==13.0.0          # hole-map image drawing (make_scorebook)
+garminconnect==0.3.22   # Garmin Connect API (fetch_golf, fetch_device_record)
+fitparse==1.2.0         # FIT parsing for label_shots (extract_shots, via build_shotmap)
