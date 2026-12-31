@@ -219,8 +219,10 @@ export function clubMissFromRecord(record) {
 
 // ミス種別の同数時の並び順（固定）
 const MISS_ORDER = ['左', '右', '短', '奥', 'ダ', 'ト'];
-// entries: [{date, counts, miss}] → [{club, total, missTotal, missRate, top2: [{res, n}]}]
+// entries: [{date, counts, miss}] → [{club, total, missTotal, missRate, breakdown: [{res, n}]}]
 // 表示対象は total 5打以上・ミス1打以上の番手のみ。ウェッジも含める（飛距離表とは別ルール）。
+// v0.7.74 タスク4-17：breakdown は上位2方向だけでなく全ミス種別（左・右・短・奥・ダ・ト）を
+// 本数順に出す（ミス率と内訳の合計が一致する）。並びはミス率の降順（同率ならバッグ順）。
 export function aggregateClubMiss(entries) {
   const map = new Map();
   for (const e of entries || []) {
@@ -235,13 +237,13 @@ export function aggregateClubMiss(entries) {
   return [...map.values()]
     .map(a => {
       const missTotal = Object.values(a.miss).reduce((s, n) => s + n, 0);
-      const top2 = Object.entries(a.miss)
+      const breakdown = Object.entries(a.miss)
         .sort((x, y) => y[1] - x[1] || MISS_ORDER.indexOf(x[0]) - MISS_ORDER.indexOf(y[0]))
-        .slice(0, 2).map(([res, n]) => ({ res, n }));
-      return { club: a.club, total: a.total, missTotal, missRate: a.total ? Math.round(missTotal / a.total * 100) : 0, top2 };
+        .map(([res, n]) => ({ res, n }));
+      return { club: a.club, total: a.total, missTotal, missRate: a.total ? Math.round(missTotal / a.total * 100) : 0, breakdown };
     })
     .filter(a => a.total >= 5 && a.missTotal >= 1)
-    .sort((a, b) => order(a.club) - order(b.club) || b.total - a.total || a.club.localeCompare(b.club, 'ja'));
+    .sort((a, b) => b.missRate - a.missRate || order(a.club) - order(b.club) || b.total - a.total || a.club.localeCompare(b.club, 'ja'));
 }
 
 // 番手別 FWキープ率（v0.7.61 Phase 3）：Par4/5 の1打目が対象。
@@ -304,6 +306,7 @@ export function clubGirFromRecord(record) {
 }
 
 // entries: [{fw|gir}] → [{club, total, hit, rate}]（対象5打以上）
+// v0.7.74 タスク4-17：並びは率の降順（同率ならバッグ順）。集計値そのものは変えない。
 function aggregateClubRate(entries, field) {
   const map = new Map();
   for (const e of entries || []) {
@@ -318,7 +321,7 @@ function aggregateClubRate(entries, field) {
   return [...map.values()]
     .filter(a => a.total >= 5)
     .map(a => ({ ...a, rate: Math.round(a.hit / a.total * 100) }))
-    .sort((a, b) => order(a.club) - order(b.club) || b.total - a.total || a.club.localeCompare(b.club, 'ja'));
+    .sort((a, b) => b.rate - a.rate || order(a.club) - order(b.club) || b.total - a.total || a.club.localeCompare(b.club, 'ja'));
 }
 export function aggregateClubFw(entries) { return aggregateClubRate(entries, 'fw'); }
 export function aggregateClubGir(entries) { return aggregateClubRate(entries, 'gir'); }
@@ -520,31 +523,44 @@ function clubNeedsLoad(filtered) {
   return filtered.some(r => !_clubPerRound.has(r.round_id) && !_clubFailed.has(r.round_id));
 }
 
+// 率バー（v0.7.74 タスク4-17）：幅＝率%、色は良し悪しで3段階。
+// FW/ON は率が高いほど良い（50%以上＝緑、30〜49%＝黄、30%未満＝赤）。
+// ミスは率が低いほど良いので色を反転する（50%以上＝赤、30〜49%＝黄、30%未満＝緑）。
+export function rateBarClass(rate, invert) {
+  if (invert) return rate >= 50 ? 'rec-rate-bad' : (rate >= 30 ? 'rec-rate-mid' : 'rec-rate-good');
+  return rate >= 50 ? 'rec-rate-good' : (rate >= 30 ? 'rec-rate-mid' : 'rec-rate-bad');
+}
+export function rateBarHtml(rate, invert) {
+  return `<span class="rec-rate-bar"><span class="rec-rate-fill ${rateBarClass(rate, invert)}" style="width:${rate}%"></span></span>`;
+}
+
 // 番手別ミス傾向の表示セクション（v0.7.50）。飛距離表の下に別セクションとして出す。
 // ミス＝res ≠ ◯（ダ／ト含む）。全ショット対象（ティーショット以外も含む）。
-function missSectionHtml(entries) {
+// v0.7.74 タスク4-17：率バー＋ミス率の降順＋全ミス種別の内訳（合計がミス率と一致）。
+// 母数10打未満の行は薄く表示する（rec-miss-dim）。
+export function missSectionHtml(entries) {
   const rows = aggregateClubMiss(entries);
   if (!rows.length) return `<p class="hint">ミス傾向を表示できる番手はまだありません（対象5打以上）。</p>`;
   return `<h4>番手別ミス傾向（全ショット対象）</h4>` +
     rows.map(a =>
-      `<div class="rec-miss"><span class="rec-miss-club">${esc(a.club)}</span>　${a.total}打　` +
-      `${a.top2.map(t => `${esc(t.res)}${t.n}`).join('・')}　ミス ${a.missRate}%</div>`).join('');
+      `<div class="rec-miss${a.total < 10 ? ' rec-miss-dim' : ''}"><span class="rec-miss-club">${esc(a.club)}</span>　${rateBarHtml(a.missRate, true)}${a.total}打　` +
+      `${a.breakdown.map(t => `${esc(t.res)}${t.n}`).join('・')}　ミス ${a.missRate}%</div>`).join('');
 }
 
-function fwSectionHtml(entries) {
+export function fwSectionHtml(entries) {
   const rows = aggregateClubFw(entries);
   if (!rows.length) return '';
   return `<h4>番手別 FWキープ率（Par4/5・1打目）</h4>` +
     rows.map(a =>
-      `<div class="rec-miss"><span class="rec-miss-club">${esc(a.club)}</span>　FW ${a.rate}%（${a.hit}/${a.total}）</div>`).join('');
+      `<div class="rec-miss${a.total < 10 ? ' rec-miss-dim' : ''}"><span class="rec-miss-club">${esc(a.club)}</span>　${rateBarHtml(a.rate, false)}FW ${a.rate}%（${a.hit}/${a.total}）</div>`).join('');
 }
 
-function girSectionHtml(entries) {
+export function girSectionHtml(entries) {
   const rows = aggregateClubGir(entries);
   if (!rows.length) return '';
   return `<h4>番手別 グリーンオン率（Par3・1打目／Par4・5・2打目以降）</h4>` +
     rows.map(a =>
-      `<div class="rec-miss"><span class="rec-miss-club">${esc(a.club)}</span>　ON ${a.rate}%（${a.hit}/${a.total}）</div>`).join('');
+      `<div class="rec-miss${a.total < 10 ? ' rec-miss-dim' : ''}"><span class="rec-miss-club">${esc(a.club)}</span>　${rateBarHtml(a.rate, false)}ON ${a.rate}%（${a.hit}/${a.total}）</div>`).join('');
 }
 
 function fmtTrend(t) {

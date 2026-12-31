@@ -289,6 +289,12 @@ table.scorecard tr.sc-par td { color: #57606a; background: #fafafa; }
 /* クラブ別ミス傾向 */
 .rec-miss { font-size: 13px; line-height: 1.6; margin: 8px 0 0; }
 .rec-miss .rec-miss-club { font-weight: bold; }
+.rec-miss-dim { opacity: .55; } /* v0.7.74 タスク4-17：母数10打未満は薄く表示 */
+.rec-rate-bar { display: inline-block; width: 56px; height: 8px; background: var(--border); border-radius: 4px; overflow: hidden; vertical-align: middle; margin: 0 2px; } /* v0.7.74 タスク4-17：率バー */
+.rec-rate-fill { display: block; height: 100%; border-radius: 4px; }
+.rec-rate-good { background: var(--green); }
+.rec-rate-mid { background: var(--amber); }
+.rec-rate-bad { background: #c0392b; }
 /* 変更履歴モーダルの更新ボタン（上部） */
 .cl-update-top { margin: 0 0 8px; }
 
