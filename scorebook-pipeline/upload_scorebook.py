@@ -36,6 +36,28 @@ import sys
 from pathlib import Path
 
 
+def _load_dotenv() -> None:
+    """scorebook-pipeline/.env を読んで未設定の環境変数だけ補う（依存なし）。
+
+    ラッパー（scorebook_for_date.py）経由で呼ばれるときはラッパー側が既に
+    .env を読んでいるが、単体で呼ばれたときはここで読む。無ければ何もしない。
+    """
+    env_file = Path(__file__).resolve().parent / ".env"
+    if not env_file.is_file():
+        return
+    for line in env_file.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, val = line.partition("=")
+        key, val = key.strip(), val.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = val
+
+
+_load_dotenv()
+
+
 GOLF_FOLDER_ID = os.environ.get("DRIVE_GOLF_FOLDER_ID", "1Y-swFlAVnp60rC2pauA-zKkHMvr6tyI_")
 GWS_CLI = os.environ.get("GWS_CLI", "/opt/hatch/bin/hatch_gws_cli")
 DRIVE_SYNC_DIR = os.environ.get("DRIVE_SYNC_DIR", "")
