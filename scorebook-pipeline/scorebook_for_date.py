@@ -431,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
         # スクリプトからは分からないため、同期先を示して成功とする。
         # 共有リンクは Drive で確認する（既存ファイルならリンクは変わらない）。
         log(f"\nSYNCED: {s.group(1).strip()}")
-        log("共有リンクは Drive の「Golf」フォルダで確認してください。")
+        log("共有リンクは Drive の「スコアブック」フォルダで確認してください。")
         return 0
     return fail("アップロードは成功しましたが fileId が取得できませんでした")
 

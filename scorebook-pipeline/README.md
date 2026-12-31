@@ -29,7 +29,7 @@ Mac mini 副系が 18:30 頃に Drive 上へ当日分が未作成の場合のみ
 | `fetch_golf.py` | Garmin Connect からラウンド取得（`raw/<日付>/` へ保存・`state.json` 更新） |
 | `cloud_extract.py` | Garmin JSON → FIT 由来の中間形式（`shots_raw.json`・`pins.json`） |
 | `fetch_device_record.py` | デバイス記録（移動距離・心拍・気温・湿度）取得（`raw/<日付>/device_record.json`） |
-| `upload_scorebook.py` | Drive「Golf」フォルダへアップロード（同名があれば `files.update` で上書き） |
+| `upload_scorebook.py` | Drive「MyGolf/スコアブック/<年>」フォルダへアップロード（同名があれば `files.update` で上書き） |
 | `requirements.txt` | 統合依存（1つの `.venv` でまかなう） |
 | `.env.example` | 環境変数の雛形（`.env` は gitignore 対象） |
 
@@ -49,5 +49,5 @@ Mac mini 副系が 18:30 頃に Drive 上へ当日分が未作成の場合のみ
 - GAS URL：`GAS_URL`（優先）または `GAS_URL_FILE`（既定 `~/workspace/mygolf/GAS_URL.txt`）
 - Garmin 認証：`GARMIN_TOKEN_FILE`（既定 `~/.garminconnect/garmin_tokens.json`。パスワードはスクリプトに書かない）
 - Drive：gws CLI（`GWS_CLI`）の認証を使う。OAuth トークンはスクリプトに無い
-- Drive（Mac）：`DRIVE_SYNC_DIR` に Drive for Desktop の同期済み「Golf」フォルダを指定すると、gws CLI を使わずそこへコピーする。同名上書きは Drive 上で新バージョンになり、リンクは維持される。fileId はスクリプトからは分からないため、ラッパーは同期先のパスを示す（共有リンクは Drive で確認する）
+- Drive（Mac）：`DRIVE_SYNC_DIR` に Drive for Desktop の同期済み「スコアブック」フォルダ（MyGolf 内）を指定すると、gws CLI を使わずその配下の年フォルダへコピーする。同名上書きは Drive 上で新バージョンになり、リンクは維持される。fileId はスクリプトからは分からないため、ラッパーは同期先のパスを示す（共有リンクは Drive で確認する）
 - フォント：`SCOREBOOK_FONT_BOLD`（既定は Linux の Noto。Mac ではヒラギノ等の .ttc を指定）
