@@ -49,4 +49,5 @@ Mac mini 副系が 18:30 頃に Drive 上へ当日分が未作成の場合のみ
 - GAS URL：`GAS_URL`（優先）または `GAS_URL_FILE`（既定 `~/workspace/mygolf/GAS_URL.txt`）
 - Garmin 認証：`GARMIN_TOKEN_FILE`（既定 `~/.garminconnect/garmin_tokens.json`。パスワードはスクリプトに書かない）
 - Drive：gws CLI（`GWS_CLI`）の認証を使う。OAuth トークンはスクリプトに無い
+- Drive（Mac）：`DRIVE_SYNC_DIR` に Drive for Desktop の同期済み「Golf」フォルダを指定すると、gws CLI を使わずそこへコピーする。同名上書きは Drive 上で新バージョンになり、リンクは維持される。fileId はスクリプトからは分からないため、ラッパーは同期先のパスを示す（共有リンクは Drive で確認する）
 - フォント：`SCOREBOOK_FONT_BOLD`（既定は Linux の Noto。Mac ではヒラギノ等の .ttc を指定）

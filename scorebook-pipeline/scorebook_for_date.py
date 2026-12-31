@@ -420,12 +420,20 @@ def main(argv: list[str] | None = None) -> int:
     if proc.returncode != 0:
         return fail("Drive へのアップロードに失敗しました")
     m = re.search(r"fileId=([A-Za-z0-9_-]+)", proc.stdout or "")
-    if not m:
-        return fail("アップロードは成功しましたが fileId が取得できませんでした")
-    file_id = m.group(1)
-    link = f"https://drive.google.com/file/d/{file_id}/view"
-    log(f"\nSHARE LINK: {link}")
-    return 0
+    if m:
+        file_id = m.group(1)
+        link = f"https://drive.google.com/file/d/{file_id}/view"
+        log(f"\nSHARE LINK: {link}")
+        return 0
+    s = re.search(r"SYNCED: (.+)", proc.stdout or "")
+    if s:
+        # Mac モード（Drive for Desktop 同期フォルダへコピー）：fileId は
+        # スクリプトからは分からないため、同期先を示して成功とする。
+        # 共有リンクは Drive で確認する（既存ファイルならリンクは変わらない）。
+        log(f"\nSYNCED: {s.group(1).strip()}")
+        log("共有リンクは Drive の「Golf」フォルダで確認してください。")
+        return 0
+    return fail("アップロードは成功しましたが fileId が取得できませんでした")
 
 
 if __name__ == "__main__":

@@ -15,6 +15,13 @@
   files update で内容を置き換える（二重化しない。ファイル ID・共有リンクは維持される）。
   gws CLI の files create は name/parents を適用しないことがあるため、
   作成後は name/parent を検証し、ずれていれば files update で付け直す。
+
+  Mac（Drive for Desktop 同期フォルダ）モード:
+  環境変数 DRIVE_SYNC_DIR に同期済み「Golf」フォルダのパスを指定すると、
+  gws CLI を使わず、そのフォルダへファイルをコピーする（同名があれば上書き）。
+  同期クライアントが Drive へ反映するため、ファイル ID・共有リンクは
+  スクリプトからは分からない（`SYNCED: <パス>` を出力する。ラッパーは
+  fileId が無い場合でもこれを成功として扱い、リンクの代わりに同期先を示す）。
 """
 
 from __future__ import annotations
@@ -23,6 +30,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -30,6 +38,7 @@ from pathlib import Path
 
 GOLF_FOLDER_ID = os.environ.get("DRIVE_GOLF_FOLDER_ID", "1Y-swFlAVnp60rC2pauA-zKkHMvr6tyI_")
 GWS_CLI = os.environ.get("GWS_CLI", "/opt/hatch/bin/hatch_gws_cli")
+DRIVE_SYNC_DIR = os.environ.get("DRIVE_SYNC_DIR", "")
 DEFAULT_WORKSPACE = Path(os.environ.get("MYGOLF_WORKSPACE", str(Path.home() / "workspace")))
 
 
@@ -134,6 +143,20 @@ def upload_update(file_id: str, local_path: Path) -> str:
     return file_id
 
 
+def sync_copy(local_path: Path, name: str, sync_dir: Path) -> Path:
+    """Drive for Desktop の同期フォルダへコピーする（Mac モード）。
+
+    同名ファイルがあれば上書きする。同期クライアントが Drive へ反映し、
+    既存ファイルなら同じ Drive ファイルの新バージョンになる（リンク維持）。
+    """
+    if not sync_dir.is_dir():
+        print(f"ERROR: 同期フォルダが見つかりません: {sync_dir}", file=sys.stderr)
+        sys.exit(1)
+    target = sync_dir / name
+    shutil.copy2(local_path, target)
+    return target
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="ScoreBook HTML を Drive「Golf」フォルダへアップロードする。")
     group = ap.add_mutually_exclusive_group(required=True)
@@ -162,6 +185,20 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     name = local_path.name
+    if DRIVE_SYNC_DIR:
+        # Mac モード：同期フォルダへコピーする（gws CLI を使わない）
+        sync_dir = Path(DRIVE_SYNC_DIR).expanduser()
+        target = sync_dir / name
+        action = "上書き (sync copy)" if target.exists() else "新規作成 (sync copy)"
+        print(f"file: {local_path} ({local_path.stat().st_size} bytes)")
+        print(f"target: 同期フォルダ {sync_dir} / {name} [{action}]")
+        if args.dry_run:
+            print("DRY-RUN: コピーしませんでした。")
+            return 0
+        synced = sync_copy(local_path, name, sync_dir)
+        print(f"OK: {action} SYNCED: {synced}")
+        return 0
+
     existing_id = drive_find_by_name(name)
     action = "上書き (files update)" if existing_id else "新規作成 (files create)"
     print(f"file: {local_path} ({local_path.stat().st_size} bytes)")
