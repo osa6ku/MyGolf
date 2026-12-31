@@ -217,6 +217,10 @@ export function clubMissFromRecord(record) {
   return out;
 }
 
+// 現役クラブ（v0.7.75 タスク4-18）：ホール入力のクラブグリッド（DEFAULT_CLUBS）から
+// パット系（PT／PT外）を除いたもの。旧ラベル（3H・PW・AW・52°など）はここに無く、
+// クラブ別3セクション（FW／ON／ミス）の集計から外れる。飛距離表は対象外（直近4ラウンドに旧ラベルは無い）。
+const ACTIVE_CLUBS = new Set(DEFAULT_CLUBS.filter(c => c !== 'PT' && c !== 'PT外'));
 // ミス種別の同数時の並び順（固定）
 const MISS_ORDER = ['左', '右', '短', '奥', 'ダ', 'ト'];
 // entries: [{date, counts, miss}] → [{club, total, missTotal, missRate, breakdown: [{res, n}]}]
@@ -227,6 +231,7 @@ export function aggregateClubMiss(entries) {
   const map = new Map();
   for (const e of entries || []) {
     for (const [club, m] of Object.entries(e.miss || {})) {
+      if (!ACTIVE_CLUBS.has(club)) continue; // v0.7.75 タスク4-18：現役クラブのみ
       if (!map.has(club)) map.set(club, { club, total: 0, miss: {} });
       const a = map.get(club);
       a.total += m.total || 0;
@@ -311,6 +316,7 @@ function aggregateClubRate(entries, field) {
   const map = new Map();
   for (const e of entries || []) {
     for (const [club, r] of Object.entries((e && e[field]) || {})) {
+      if (!ACTIVE_CLUBS.has(club)) continue; // v0.7.75 タスク4-18：現役クラブのみ
       if (!map.has(club)) map.set(club, { club, total: 0, hit: 0 });
       const a = map.get(club);
       a.total += r.total || 0;
